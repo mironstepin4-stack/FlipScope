@@ -34,6 +34,16 @@ jobs:
           PY
           cp -a _unpack/FlipScope/. .
           rm -rf _unpack
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("data/avito_live.json")
+          if p.exists():
+              t = p.read_text(encoding="utf-8")
+              t2 = re.sub(r"sk-[A-Za-z0-9_-]{20,}", "sk-redacted", t)
+              if t2 != t:
+                  p.write_text(t2, encoding="utf-8")
+                  print("Redacted CDN tokens that trigger secret scanning")
+          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
