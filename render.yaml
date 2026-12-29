@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: flipscope
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: FLIPSCOPE_HOST
+        value: 0.0.0.0
+      - key: FLIPSCOPE_DATA_DIR
+        value: /var/data
+      - key: FLIPSCOPE_FREE_LIMIT
+        value: 5
+      - key: FLIPSCOPE_MAX_DEVICES
+        value: 1
+      - key: CONTACT_TELEGRAM
+        value: mironvakum
+      - key: CONTACT_WHATSAPP
+        value: 79169955486
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+    disk:
+      name: flipscope-data
+      mountPath: /var/data
+      sizeGB: 1

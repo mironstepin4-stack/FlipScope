@@ -8,6 +8,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 import urllib.error
@@ -25,14 +26,35 @@ from phone_hunter.scoring import Settings, analyze_listings
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
-SAMPLE_FILE = ROOT / "data" / "sample_listings.json"
-USAGE_FILE = ROOT / "data" / "usage.json"
-LIVE_FILE = ROOT / "data" / "avito_live.json"
-ALERTS_FILE = ROOT / "data" / "alerts.json"
-ALERT_STATE_FILE = ROOT / "data" / "alert_state.json"
-CODES_FILE = ROOT / "data" / "activation_codes.json"
-SETTINGS_FILE = ROOT / "data" / "settings.json"
-ACCOUNTS_FILE = ROOT / "data" / "accounts.json"
+SOURCE_DATA_DIR = ROOT / "data"
+# На хостинге с постоянным диском можно задать FLIPSCOPE_DATA_DIR=/var/data:
+# аккаунты, коды, usage и настройки будут жить на диске и переживут перезапуск.
+DATA_DIR = Path(os.environ.get("FLIPSCOPE_DATA_DIR", str(SOURCE_DATA_DIR))).expanduser().resolve()
+if DATA_DIR != SOURCE_DATA_DIR.resolve():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    for _seed_name in (
+        "sample_listings.json",
+        "avito_live.json",
+        "alerts.json",
+        "alert_state.json",
+        "queries.txt",
+        "settings.json",
+    ):
+        _seed_src = SOURCE_DATA_DIR / _seed_name
+        _seed_dst = DATA_DIR / _seed_name
+        if _seed_src.is_file() and not _seed_dst.exists():
+            try:
+                shutil.copy2(_seed_src, _seed_dst)
+            except OSError:
+                pass
+SAMPLE_FILE = DATA_DIR / "sample_listings.json"
+USAGE_FILE = DATA_DIR / "usage.json"
+LIVE_FILE = DATA_DIR / "avito_live.json"
+ALERTS_FILE = DATA_DIR / "alerts.json"
+ALERT_STATE_FILE = DATA_DIR / "alert_state.json"
+CODES_FILE = DATA_DIR / "activation_codes.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+ACCOUNTS_FILE = DATA_DIR / "accounts.json"
 
 
 def _load_dotenv(path: Path) -> None:
@@ -53,13 +75,23 @@ def _load_dotenv(path: Path) -> None:
 
 _load_dotenv(ROOT / ".env")
 
-HOST = "127.0.0.1"
-PORT = int(os.environ.get("FLIPSCOPE_PORT", "8765"))
+HOST = os.environ.get("FLIPSCOPE_HOST", "127.0.0.1").strip() or "127.0.0.1"
+PORT = int(os.environ.get("FLIPSCOPE_PORT") or os.environ.get("PORT") or "8765")
 MAX_BODY = 2_000_000
 FREE_LIMIT = max(1, int(os.environ.get("FLIPSCOPE_FREE_LIMIT", "5")))
 PROMO_CODE = os.environ.get("FLIPSCOPE_PROMO_CODE", "DEMO").strip().upper()
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
-PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8765").rstrip("/")
+_public_base = ""
+# Адрес платформы (Render/Railway/Fly) важнее локального PUBLIC_BASE_URL из .env.
+if os.environ.get("RENDER_EXTERNAL_URL"):
+    _public_base = os.environ["RENDER_EXTERNAL_URL"].strip().rstrip("/")
+elif os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
+    _public_base = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"].strip().strip("/")
+elif os.environ.get("FLY_APP_NAME"):
+    _public_base = f"https://{os.environ['FLY_APP_NAME'].strip()}.fly.dev"
+if not _public_base:
+    _public_base = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+PUBLIC_BASE_URL = _public_base or f"http://127.0.0.1:{PORT}"
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 ALERT_TIERS = {

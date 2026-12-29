@@ -6,6 +6,8 @@
 
 Дважды нажми `run.bat` или в PowerShell:
 
+> Чтобы сайт открывался по обычной ссылке в интернете (полная версия с аккаунтами и подпиской), см. **[DEPLOY.md](./DEPLOY.md)** — Render, Railway или Docker/VPS.
+
 ```powershell
 $env:PYTHONUTF8="1"
 .\.venv\Scripts\python.exe server.py
