@@ -19,7 +19,19 @@ jobs:
             echo "Source already unpacked"
             exit 0
           fi
-          unzip -o FlipScope-GitHub.zip -d _unpack
+          python3 - <<'PY'
+          import os, shutil, zipfile
+          dst = "_unpack"
+          with zipfile.ZipFile("FlipScope-GitHub.zip") as z:
+              for info in z.infolist():
+                  name = info.filename.replace("\\", "/")
+                  if name.endswith("/"):
+                      continue
+                  target = os.path.join(dst, name)
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  with z.open(info) as src, open(target, "wb") as out:
+                      shutil.copyfileobj(src, out)
+          PY
           cp -a _unpack/FlipScope/. .
           rm -rf _unpack
           git config user.name "github-actions[bot]"
