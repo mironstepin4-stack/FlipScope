@@ -1329,12 +1329,48 @@
     markResultsRevealed();
   }
 
+  function shortSkipReason(deal) {
+    const reason = String(deal.skip_reason || "");
+    if (reason.startsWith("маржа ниже порога")) return "маржа ниже порога";
+    if (reason.startsWith("мало данных о рынке")) return "мало данных о рынке";
+    if (reason.includes("запчаст") || reason.includes("дефект")) return "дефект или запчасти";
+    if (reason.includes("реплика") || reason.includes("копия")) return "реплика";
+    if (reason.includes("аксессуар")) return "аксессуар";
+    if (reason.includes("распознать")) return "не распознана модель";
+    if (reason.includes("оценить рынок")) return "не удалось оценить рынок";
+    if (reason.includes("только обмен")) return "только обмен";
+    if (reason.includes("продано")) return "уже продано";
+    if (reason.includes("приманка")) return "цена-приманка";
+    return "не прошло отбор";
+  }
+
+  function autoSkippedDeals(visibleDeals, skippedDeals) {
+    // Базовые модели иногда целиком не проходят порог маржи. Чтобы они не пропадали
+    // из поиска, показываем по 2 лучших отсеянных лота для моделей без выгодных лотов.
+    const visibleLabels = new Set(visibleDeals.map((deal) => String(deal.config || deal.listing?.title || "")));
+    const groups = new Map();
+    for (const deal of skippedDeals) {
+      const label = String(deal.config || deal.listing?.title || "");
+      if (visibleLabels.has(label)) continue;
+      const list = groups.get(label) || [];
+      list.push(deal);
+      groups.set(label, list);
+    }
+    const out = [];
+    for (const list of groups.values()) {
+      list.sort((a, b) => (Number(b.profit ?? -1e9) - Number(a.profit ?? -1e9)) || (Number(a.listing?.price || 0) - Number(b.listing?.price || 0)));
+      out.push(...list.slice(0, 2));
+    }
+    return out;
+  }
+
   function dealTags(deal) {
     const flags = deal.flags || {};
     const listing = deal.listing || {};
     const tags = [];
     if (state.lastSource === "demo") tags.push({ text: "ДЕМО", kind: "demo" });
     if (state.lastSource === "avito") tags.push({ text: "AVITO", kind: "live" });
+    if (deal.tier === "SKIP") tags.unshift({ text: `пропуск: ${shortSkipReason(deal)}`, kind: "alert" });
     const priceDrop = Number(deal.price_drop || 0);
     if (priceDrop > 0) tags.push({ text: `↓ подешевел на ${money(priceDrop)}`, kind: "drop" });
     if (flags.battery_pct) tags.push({ text: `АКБ ${flags.battery_pct}%`, kind: Number(flags.battery_pct) < 86 ? "alert" : "good" });
@@ -1393,9 +1429,21 @@
     const noResults = $("#no-results");
     const actions = $(".no-results-actions", noResults);
     const visibleDeals = state.deals.filter((deal) => deal.tier !== "SKIP");
-    const filteredBase = visibleDeals.filter(dealPassesResultFilters);
-    const filtered = sortedDeals(filteredBase.filter((deal) => state.filter === "ALL" || deal.tier === state.filter));
-    const skipped = state.deals.filter((deal) => deal.tier === "SKIP");
+    const skippedAll = state.deals.filter((deal) => deal.tier === "SKIP");
+    const visibleBase = visibleDeals.filter(dealPassesResultFilters);
+    const skippedBase = skippedAll.filter(dealPassesResultFilters);
+    let filtered;
+    let extraSkipped = [];
+    if (state.filter === "SKIP") {
+      filtered = sortedDeals(skippedBase);
+    } else {
+      const visibleFiltered = visibleBase.filter((deal) => state.filter === "ALL" || deal.tier === state.filter);
+      filtered = sortedDeals(visibleFiltered);
+      if (state.filter === "ALL") {
+        extraSkipped = autoSkippedDeals(visibleBase, skippedBase);
+        filtered = [...filtered, ...extraSkipped];
+      }
+    }
     const note = $("#skipped-note");
     updateResultFiltersUI();
 
@@ -1408,23 +1456,23 @@
       list.classList.add("hidden");
       noResults.classList.remove("hidden");
       if (state.matched === 0) {
-        $("#no-results-title").textContent = state.lastQuery ? "Ничего не нашлось" : "В выборке нет объявлений";
+        $("#no-results-title").textContent = state.lastQuery ? `По запросу «${state.lastQuery}» ничего не найдено` : "В выборке нет объявлений";
         $("#no-results-text").textContent = state.lastSource === "own"
           ? "Проверь названия: модель и память должны быть в тексте. Для оценки рынка нужно минимум 4 похожих телефона."
           : state.lastSource === "avito"
             ? (state.lastCity
               ? `В городе «${state.lastCity}» по этому запросу ничего не нашлось. Выбери «Все города» в фильтре или измени запрос.`
-              : "В живом снимке Авито нет подходящих лотов по этому запросу. Попробуй «iPhone 13», «Galaxy S23» или переключись на демо-базу.")
+              : "В живом снимке Авито нет подходящих лотов по этому запросу. Проверь название модели или выбери «Все города» в фильтре.")
             : "Попробуй другую модель или более короткий запрос — например, «iPhone 15» или «Samsung».";
         actions.classList.remove("hidden");
         $("#no-results-demo").classList.toggle("hidden", state.source === "demo");
-      } else if (visibleDeals.length === 0) {
-        $("#no-results-title").textContent = "Пока нечего предложить";
-        $("#no-results-text").textContent = "Объявления нашлись, но ни одно не прошло отбор: обычно причина — мало похожих лотов для оценки рынка или слишком маленькая маржа. Причины перечислены ниже.";
-        actions.classList.add("hidden");
-      } else if (filteredBase.length === 0) {
+      } else if (visibleBase.length === 0 && skippedBase.length === 0) {
         $("#no-results-title").textContent = "Под фильтры ничего не подошло";
         $("#no-results-text").textContent = "Ослабь диапазон цены или АКБ, сними галочки «с фото» / «доставка» / «избранное» — или сбрось фильтры.";
+        actions.classList.add("hidden");
+      } else if (state.filter === "SKIP") {
+        $("#no-results-title").textContent = "Отсеянных лотов нет";
+        $("#no-results-text").textContent = "По этому запросу и фильтрам все найденные объявления прошли отбор. Переключи фильтр на «Все».";
         actions.classList.add("hidden");
       } else {
         $("#no-results-title").textContent = "В этой категории пусто";
@@ -1434,26 +1482,18 @@
     }
 
     // Пояснение по отсеянным
-    if (skipped.length && (filtered.length || (state.matched > 0 && visibleDeals.length === 0))) {
-      const groupReason = (deal) => {
-        const reason = String(deal.skip_reason || "");
-        if (reason.startsWith("маржа ниже порога")) return "низкая маржа";
-        if (reason.startsWith("мало данных о рынке")) return "мало данных о рынке";
-        if (reason.includes("запчаст") || reason.includes("дефект")) return "дефект или запчасти";
-        if (reason.includes("реплика") || reason.includes("копия")) return "реплика";
-        if (reason.includes("аксессуар")) return "аксессуар";
-        if (reason.includes("распознать")) return "не распознана модель";
-        if (reason.includes("оценить рынок")) return "не удалось оценить рынок";
-        return "не прошло отбор";
-      };
+    if (skippedAll.length && (filtered.length || state.matched > 0)) {
       const reasonCounts = new Map();
-      for (const deal of skipped) {
-        const reason = groupReason(deal);
+      for (const deal of skippedAll) {
+        const reason = shortSkipReason(deal);
         reasonCounts.set(reason, (reasonCounts.get(reason) || 0) + 1);
       }
       const top = [...reasonCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
       const reasonsText = top.map(([reason, count]) => `${reason}${count > 1 ? ` ×${count}` : ""}`).join(", ");
-      note.innerHTML = `<b>${skipped.length} ${plural(skipped.length, "объявление", "объявления", "объявлений")} не показаны</b> — почему: ${escapeHtml(reasonsText)}.`;
+      const extraNote = extraSkipped.length
+        ? ` Базовые модели без выгодных лотов показаны выше с пометкой «Пропуск» (${extraSkipped.length}).`
+        : "";
+      note.innerHTML = `<b>${skippedAll.length} ${plural(skippedAll.length, "объявление", "объявления", "объявлений")} не прошли отбор</b> — почему: ${escapeHtml(reasonsText)}.${extraNote}`;
       note.classList.remove("hidden");
     } else {
       note.classList.add("hidden");

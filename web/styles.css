@@ -274,6 +274,9 @@ a { color: inherit; }
 .tier-CHECK { color: var(--amber); background: rgba(240, 199, 124, .085); border-color: rgba(240, 199, 124, .17); }
 .tier-RISK { color: var(--red); background: rgba(255, 123, 128, .085); border-color: rgba(255, 123, 128, .18); }
 .tier-WATCH { color: var(--blue); background: rgba(122, 184, 255, .08); border-color: rgba(122, 184, 255, .16); }
+.tier-SKIP { color: #9da1ad; background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .1); }
+.deal-card.tier-SKIP { opacity: .82; }
+.deal-card.tier-SKIP:hover { opacity: 1; }
 .deal-title { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 700; letter-spacing: -.015em; text-overflow: ellipsis; white-space: nowrap; }
 .deal-sub { margin-top: 4px; overflow: hidden; color: #8a8e9a; font-size: 10.5px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .deal-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }

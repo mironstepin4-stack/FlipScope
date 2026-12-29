@@ -670,14 +670,8 @@ def _parse_huawei(text: str) -> tuple[str, str] | None:
     return "Huawei", model
 
 
-def parse_phone(title: str, description: str = "") -> PhoneConfig | None:
-    """Достаёт из текста бренд, модель и память. None — если не распознали."""
-    text = _norm(f"{title} {description}")
-    storage = _parse_storage(text)
-    if storage is None:
-        return None
-
-    parsed = (
+def _parse_brand_model(text: str) -> tuple[str, str] | None:
+    return (
         _parse_apple(text)
         or _parse_samsung(text)
         or _parse_xiaomi(text)
@@ -694,6 +688,23 @@ def parse_phone(title: str, description: str = "") -> PhoneConfig | None:
         or _parse_tecno(text)
         or _parse_motorola(text)
     )
+
+
+def parse_phone(title: str, description: str = "") -> PhoneConfig | None:
+    """Достаёт бренд, модель и память. Заголовок важнее описания.
+
+    В описаниях продавцы часто пишут «обмен на iPhone 16 Pro» или перечисляют
+    другие телефоны — из-за этого объявление vivo X300 раньше превращалось
+    в Apple iPhone 16 Pro. Поэтому сначала разбираем заголовок, а описание
+    используем только как запасной вариант (и для памяти, если её нет в заголовке).
+    """
+    title_norm = _norm(title)
+    full_norm = _norm(f"{title} {description}")
+    storage = _parse_storage(title_norm) or _parse_storage(full_norm)
+    if storage is None:
+        return None
+
+    parsed = _parse_brand_model(title_norm) or _parse_brand_model(full_norm)
     if parsed is None:
         return None
     brand, model = parsed
