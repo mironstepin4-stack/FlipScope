@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#08090c" />
+    <meta name="description" content="FlipScope — лучший помощник перекупщика: поиск недооценённых смартфонов 2020–2026, сравнение с рынком, маржа, риски, фото из Авито и фильтр по городу. Начни путь в перекупе — 5 поисков бесплатно." />
+    <title>FlipScope — лучший помощник перекупщика</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111318'/%3E%3Crect x='7' y='16' width='4' height='8' rx='1' fill='%23c4ee69'/%3E%3Crect x='14' y='11' width='4' height='13' rx='1' fill='%23c4ee69'/%3E%3Crect x='21' y='6' width='4' height='18' rx='1' fill='%23c4ee69'/%3E%3C/svg%3E" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/icons/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="FlipScope" />
+    <link rel="preload" href="/assets/phones/iphone15-hero.webp" as="image" type="image/webp" />
+    <script type="importmap">{ "imports": { "three": "/assets/vendor/three.module.min.js" } }</script>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="scroll-progress" aria-hidden="true"><i id="scroll-progress-bar"></i></div>
+
+    <header class="site-header" id="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="FlipScope — наверх">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="brand-name">flip<span>scope</span></span>
+          <span class="brand-beta">v1.1</span>
+        </a>
+        <nav class="header-nav" aria-label="Навигация">
+          <a href="#models">Модели</a>
+          <a href="#catalog">Каталог</a>
+          <a href="#pro-tools" class="nav-pro">PRO <i>PRO</i></a>
+          <button type="button" data-open-own>Мои объявления <span class="nav-counter" id="own-count">0</span></button>
+          <button type="button" data-open-about>Как считаем</button>
+        </nav>
+        <div class="header-actions">
+          <button class="profile-button" id="profile-button" type="button" title="Профиль и подписка" aria-label="Профиль и подписка">
+            <span class="profile-avatar" id="profile-avatar">Г</span>
+            <span class="profile-label">Профиль</span>
+            <span class="profile-dot" aria-hidden="true"></span>
+          </button>
+          <button class="quota-pill" id="quota-pill" type="button" title="Подписка и код активации">
+            <span class="quota-dot"></span><span id="quota-text">5 из 5 бесплатно</span>
+          </button>
+          <button class="header-cta" id="header-cta" type="button">Найти выгодные <span>↗</span></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- HERO -->
+      <section class="hero" aria-label="О сервисе">
+        <div class="hero-glow hero-glow-a" aria-hidden="true"></div>
+        <div class="hero-glow hero-glow-b" aria-hidden="true"></div>
+        <div class="hero-grid-bg" aria-hidden="true"></div>
+        <div class="container hero-inner">
+          <div class="hero-copy">
+            <div class="eyebrow reveal">АНАЛИЗ РЫНКА СМАРТФОНОВ <span class="eyebrow-new">5 ПОИСКОВ БЕСПЛАТНО</span></div>
+            <h1 class="reveal" style="--delay:.06s">Находи телефоны<br /><em>ниже рынка.</em></h1>
+            <div class="hero-slogans reveal" style="--delay:.09s">
+              <span><i>01</i> Начни путь в перекупе</span>
+              <span><i>02</i> Лучший помощник перекупщика</span>
+            </div>
+            <p class="hero-sub reveal" style="--delay:.12s">Б/у телефоны 2018–2026 по всем городам: флагманы, субфлагманы и бюджетники. Сравниваем с рынком, считаем маржу, вложения и риски — до звонка продавцу.</p>
+            <div class="hero-stats reveal" style="--delay:.16s" aria-label="Живая база FlipScope">
+              <div><b id="hero-stat-listings">18 000+</b><span>объявлений</span></div>
+              <div><b id="hero-stat-models">800+</b><span>моделей</span></div>
+              <div><b id="hero-stat-cities">1 500+</b><span>городов</span></div>
+              <div><b>15</b><span>брендов</span></div>
+            </div>
+            <div class="hero-trust reveal" style="--delay:.2s">
+              <span><i>✓</i> без карты</span>
+              <span><i>✓</i> расчёт за секунду</span>
+              <span><i>✓</i> фото и доставка</span>
+              <span><i>✓</i> защита подписки</span>
+            </div>
+          </div>
+
+          <div class="hero-art reveal" id="hero-stage" style="--delay:.1s" aria-hidden="true">
+            <div class="hero-art-halo"></div>
+            <img class="hero-phone" src="/assets/phones/iphone15-hero.webp" alt="" width="497" height="1040" draggable="false" fetchpriority="high" />
+            <div class="hero-tag tag-margin">анализ <b>до звонка</b></div>
+            <div class="hero-tag tag-discount"><b>маржа</b> после расходов</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SEARCH -->
+      <section class="search-zone" id="search" aria-label="Поиск выгодных предложений">
+        <div class="container">
+          <div class="search-panel reveal" id="search-panel">
+            <div class="search-head">
+              <div>
+                <div class="eyebrow small">ПОИСК ВЫГОДНЫХ ПРЕДЛОЖЕНИЙ</div>
+                <h2>Что ищем<span>?</span></h2>
+              </div>
+              <div class="quota-box" id="quota-box" aria-live="polite">
+                <div class="quota-dots" id="quota-dots" aria-hidden="true"></div>
+                <div class="quota-copy"><b id="quota-title">5 из 5 бесплатно</b><span id="quota-sub">первый поиск уже доступен</span></div>
+              </div>
+            </div>
+
+            <form class="search-form" id="search-form" autocomplete="off" novalidate>
+              <label class="search-field" for="search-input">
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <input id="search-input" name="query" type="search" maxlength="120" placeholder="Например, iPhone 16 Pro 256GB или Galaxy S24 Ultra" aria-label="Модель или запрос" />
+                <button type="button" class="clear-input hidden" id="clear-input" aria-label="Очистить">×</button>
+              </label>
+              <button type="submit" class="search-submit" id="search-button">
+                <span class="submit-spinner" aria-hidden="true"></span>
+                <span id="search-button-label">Найти выгодные</span>
+                <b aria-hidden="true">→</b>
+              </button>
+            </form>
+
+            <div class="quick-row">
+              <span class="quick-label">Популярное:</span>
+              <div class="quick-chips" id="quick-chips">
+                <button type="button" data-query="iPhone 17 Pro">iPhone 17 Pro</button>
+                <button type="button" data-query="iPhone 16 Pro">iPhone 16 Pro</button>
+                <button type="button" data-query="iPhone 15 Pro">iPhone 15 Pro</button>
+                <button type="button" data-query="Galaxy S24 Ultra">Galaxy S24 Ultra</button>
+                <button type="button" data-query="Galaxy S25 Ultra">Galaxy S25 Ultra</button>
+              </div>
+            </div>
+
+            <div class="search-meta">
+              <div class="search-meta-left">
+                <div class="source-switch" role="tablist" aria-label="Источник данных">
+                  <button type="button" class="source-btn" id="source-avito-btn" data-source="avito" role="tab" aria-selected="false" hidden>Авито live <i id="source-avito-count">0</i></button>
+                  <button type="button" class="source-btn active" data-source="demo" role="tab" aria-selected="true">Демо-база <i id="source-demo-count">35</i></button>
+                  <button type="button" class="source-btn" data-source="own" role="tab" aria-selected="false">Мои объявления <i id="source-own-count">0</i></button>
+                </div>
+                <label class="city-filter" title="Фильтр по городу для поиска и каталога">
+                  <span aria-hidden="true">⌖</span>
+                  <select id="city-select" aria-label="Город для поиска и каталога"><option value="">Все города</option></select>
+                </label>
+              </div>
+              <button type="button" class="ghost-btn" data-open-own><span>＋</span> Добавить / импортировать</button>
+            </div>
+
+            <div class="search-note" id="search-note">
+              <span class="note-i">i</span>
+              <span id="search-note-text">Демо-режим: 35 синтетических объявлений для проверки логики. Это не реальные лоты Авито.</span>
+              <span class="freshness" id="freshness"></span>
+            </div>
+          </div>
+
+          <!-- MODELS -->
+          <div class="models-strip reveal" id="models" style="--delay:.08s">
+            <div class="strip-head">
+              <div>
+                <div class="eyebrow small">МОДЕЛИ В ПОДБОРКЕ</div>
+                <h3>Выбери телефон — покажем, что по нему есть</h3>
+              </div>
+              <span class="strip-hint">клик по карточке — сразу поиск по выбранному источнику</span>
+            </div>
+            <div class="models-grid" id="models-grid"></div>
+          </div>
+
+          <!-- ALERTS -->
+          <section class="alerts-strip hidden" id="alerts-strip" aria-label="Сигналы монитора">
+            <div class="strip-head alerts-head">
+              <div>
+                <div class="eyebrow small">СИГНАЛЫ МОНИТОРА</div>
+                <h3>Свежие находки — <span id="alerts-count">0</span></h3>
+              </div>
+              <span class="strip-hint" id="alerts-hint">Telegram пока не настроен — сигналы показаны здесь</span>
+            </div>
+            <div class="alerts-grid" id="alerts-grid"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- HOW IT WORKS -->
+      <section class="how-band" aria-label="Как заработать на перекупе">
+        <div class="container how-grid reveal">
+          <article class="how-step">
+            <span class="how-num">01</span>
+            <div><b>Найди лот ниже рынка</b><p>Поиск по живой базе Авито и сигналы HOT: цена, рынок, маржа и ROI уже посчитаны.</p></div>
+          </article>
+          <article class="how-step">
+            <span class="how-num">02</span>
+            <div><b>Сравни и проверь</b><p>Сравнение вариантов, состояние, доставка, продавец и чек-лист осмотра при встрече.</p></div>
+          </article>
+          <article class="how-step">
+            <span class="how-num">03</span>
+            <div><b>Купи и продай дороже</b><p>Знай вложения, маржу и цену продажи. Готовое сообщение для торга — в один клик.</p></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- CATALOG -->
+      <section class="catalog-section" id="catalog" aria-label="Каталог телефонов">
+        <div class="container">
+          <div class="catalog-head">
+            <div>
+              <div class="eyebrow small">КАТАЛОГ РЕСЕЙЛА</div>
+              <h2>Все модели из базы<span>.</span></h2>
+              <p id="catalog-summary">Загружаем каталог…</p>
+            </div>
+            <div class="catalog-tools">
+              <label class="city-filter catalog-city-filter" title="Фильтр каталога по городу">
+                <span aria-hidden="true">⌖</span>
+                <select id="catalog-city" aria-label="Город каталога"><option value="">Все города</option></select>
+              </label>
+              <label class="catalog-search">
+                <span aria-hidden="true">⌕</span>
+                <input id="catalog-search" type="search" maxlength="60" placeholder="Найти: vivo x300, s25, redmi…" aria-label="Поиск по каталогу" />
+              </label>
+            </div>
+          </div>
+          <div class="brand-chips" id="brand-chips" role="tablist" aria-label="Бренды"></div>
+          <div class="catalog-subtools" id="catalog-subtools" aria-label="Фильтры и сортировка каталога">
+            <label class="cat-price-filter"><span>Цена, ₽</span><input id="catalog-min-price" type="number" min="0" step="500" inputmode="numeric" placeholder="от" aria-label="Минимальная цена" /></label>
+            <label class="cat-price-filter"><span>до</span><input id="catalog-max-price" type="number" min="0" step="500" inputmode="numeric" placeholder="до" aria-label="Максимальная цена" /></label>
+            <label class="city-filter catalog-sort-filter" title="Сортировка каталога">
+              <span aria-hidden="true">↕</span>
+              <select id="catalog-sort" aria-label="Сортировка каталога">
+                <option value="popular">Сначала популярные</option>
+                <option value="price_asc">Цена: сначала дешёвые</option>
+                <option value="price_desc">Цена: сначала дорогие</option>
+                <option value="count">Больше объявлений</option>
+                <option value="cities">Больше городов</option>
+              </select>
+            </label>
+            <button type="button" class="catalog-fav-toggle" id="catalog-fav-toggle" aria-pressed="false">♥ Избранное <span id="catalog-fav-count">0</span></button>
+            <button type="button" class="catalog-reset-btn hidden" id="catalog-reset">Сбросить фильтры</button>
+          </div>
+          <div class="catalog-grid" id="catalog-grid"></div>
+          <div class="catalog-empty hidden" id="catalog-empty">
+            <b id="catalog-empty-title">Ничего не нашли</b>
+            <span id="catalog-empty-text">Попробуй короче: например, «x300» или «redmi».</span>
+          </div>
+          <div class="catalog-more hidden" id="catalog-more-wrap">
+            <button type="button" class="btn btn-ghost" id="catalog-more">Показать ещё</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- PRO TOOLS: доступно по подписке -->
+      <section class="pro-section" id="pro-tools" aria-label="Инструменты перекупа по подписке">
+        <div class="container">
+          <div class="pro-head reveal">
+            <div>
+              <div class="eyebrow small">ИНСТРУМЕНТЫ ПЕРЕКУПА <span class="pro-badge">PRO</span></div>
+              <h2>Сравнение и горячие возможности<span>.</span></h2>
+              <p>Сравни варианты одного телефона и посмотри, где заработать сегодня. Эти инструменты открываются по подписке — кнопка ниже покажет, что внутри.</p>
+            </div>
+            <div class="pro-status" id="pro-status">Доступно по подписке</div>
+          </div>
+
+          <div class="pro-card" id="compare-card">
+            <div class="pro-card-head">
+              <div>
+                <b>Сравнение вариантов одного телефона</b>
+                <span>цена, состояние, продавец, доставка и вложения — в одной таблице</span>
+              </div>
+              <span class="pro-lock" id="compare-lock">🔒 PRO</span>
+            </div>
+            <div class="pro-locked" id="compare-locked">
+              <p>Введи модель — покажем до 14 лотов, дадим отметить до 4 и сравним: что дешевле, где выше маржа, лучше состояние и есть ли доставка. Видно, за что реально стоит торговаться.</p>
+              <button type="button" class="btn btn-lime" data-open-paywall>Открыть по подписке</button>
+            </div>
+            <div class="pro-body hidden" id="compare-body">
+              <form class="compare-form" id="compare-form" novalidate>
+                <input id="compare-query" list="compare-models" maxlength="120" placeholder="Модель: Galaxy S25 Ultra, Vivo X300 Pro…" aria-label="Модель для сравнения" />
+                <datalist id="compare-models"></datalist>
+                <button type="submit" class="btn btn-lime" id="compare-submit">Сравнить</button>
+              </form>
+              <div class="compare-hint" id="compare-hint">Выбери 2–4 варианта из списка — таблица обновится автоматически.</div>
+              <div class="compare-pick" id="compare-pick"></div>
+              <div class="compare-table-wrap hidden" id="compare-table-wrap">
+                <table class="compare-table" id="compare-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <div class="pro-card" id="opp-card">
+            <div class="pro-card-head">
+              <div>
+                <b>Где заработать сегодня</b>
+                <span>топ лотов по марже из всей базы — с городом, доставкой и продавцом</span>
+              </div>
+              <span class="pro-lock" id="opp-lock">🔒 PRO</span>
+            </div>
+            <div class="pro-locked" id="opp-locked">
+              <p>Топ-9 недооценённых лотов по всей России: цена, рынок, маржа, ROI, состояние, доставка и ссылка на Авито. Можно ограничить бюджет и выбрать город.</p>
+              <button type="button" class="btn btn-lime" data-open-paywall>Открыть по подписке</button>
+            </div>
+            <div class="pro-body hidden" id="opp-body">
+              <div class="opp-controls">
+                <div class="opp-city" id="opp-city">Город: все города</div>
+                <label class="opp-budget">Бюджет до
+                  <select id="opp-budget">
+                    <option value="">без лимита</option>
+                    <option value="20000">20 000 ₽</option>
+                    <option value="30000">30 000 ₽</option>
+                    <option value="40000">40 000 ₽</option>
+                    <option value="50000">50 000 ₽</option>
+                    <option value="80000">80 000 ₽</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn-ghost btn-sm" id="opp-refresh">Обновить</button>
+              </div>
+              <div class="opp-list" id="opp-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- EXCHANGE (BETA, свернут по умолчанию) -->
+      <section class="exchange-section" id="exchange" aria-label="Обмен телефонами (бета)">
+        <details class="exchange-details" id="exchange-details">
+          <summary class="exchange-toggle">
+            <span class="beta-pill">BETA</span>
+            <span>Обмен телефонами</span>
+            <small>свой телефон → нужный, в твоём городе</small>
+            <i aria-hidden="true">＋</i>
+          </summary>
+        <div class="container">
+          <div class="exchange-panel reveal">
+            <div class="exchange-head">
+              <div>
+                <div class="eyebrow small">ОБМЕН ТЕЛЕФОНАМИ</div>
+                <h2>Поменяй свой телефон на нужный<span>.</span></h2>
+                <p>Укажи, что отдаёшь, состояние, желаемый телефон и город — покажем подходящие предложения в твоём городе и посчитаем доплату.</p>
+              </div>
+              <div class="exchange-icon" aria-hidden="true">⇄</div>
+            </div>
+            <form class="exchange-form" id="exchange-form" novalidate>
+              <label class="ex-field">Мой телефон
+                <input id="ex-give" maxlength="120" placeholder="Например, iPhone 15 128GB" required />
+              </label>
+              <label class="ex-field">Состояние
+                <select id="ex-condition">
+                  <option value="excellent">Отличное</option>
+                  <option value="good" selected>Хорошее</option>
+                  <option value="average">Среднее</option>
+                  <option value="repair">Требует ремонта</option>
+                  <option value="parts">На запчасти</option>
+                </select>
+              </label>
+              <label class="ex-field">Хочу получить
+                <input id="ex-wanted" maxlength="120" placeholder="Например, iPhone 16 Pro 256GB" required />
+              </label>
+              <label class="ex-field">Мой город
+                <input id="ex-city" list="city-options" maxlength="80" placeholder="Например, Москва" required />
+                <datalist id="city-options"></datalist>
+              </label>
+              <button type="submit" class="btn btn-lime exchange-submit" id="exchange-submit">Найти обмен <b>⇄</b></button>
+            </form>
+            <div class="exchange-note"><span class="note-i">i</span><span>Ищем объявления о продаже нужной модели в выбранном городе. Если продавец пишет «обмен» или «мена» — помечаем «Готов к обмену». Доплата — разница между ценой лота и оценкой твоего телефона.</span></div>
+            <div class="exchange-results hidden" id="exchange-results"></div>
+          </div>
+        </div>
+        </details>
+      </section>
+
+      <!-- RESULTS -->
+      <section class="results" id="results" aria-live="polite" hidden>
+        <div class="container">
+          <div class="results-head">
+            <div>
+              <div class="eyebrow small">РЕЗУЛЬТАТЫ ПОИСКА</div>
+              <h2 id="results-title">Подбираем выгодные предложения</h2>
+              <p id="results-subtitle"></p>
+            </div>
+            <button type="button" class="soft-btn" id="search-again"><span>↑</span> Изменить запрос</button>
+          </div>
+
+          <div class="result-stats" id="result-stats">
+            <div class="rstat reveal">
+              <small>НАЙДЕНО</small><b id="rstat-visible">0</b><span>прошли отбор</span>
+            </div>
+            <div class="rstat rstat-accent reveal" style="--delay:.05s">
+              <small>ГОРЯЧИХ</small><b id="rstat-hot">0</b><span>можно брать</span>
+            </div>
+            <div class="rstat reveal" style="--delay:.1s">
+              <small>СРЕДНЯЯ МАРЖА</small><b id="rstat-margin">—</b><span>после расходов</span>
+            </div>
+            <div class="rstat reveal" style="--delay:.15s">
+              <small>ОТСЕЯНО</small><b id="rstat-skip">0</b><span>риск или мало данных</span>
+            </div>
+          </div>
+
+          <div class="results-layout">
+            <div class="deals-column">
+              <div class="deals-toolbar">
+                <div class="filter-chips" id="filter-chips" role="tablist" aria-label="Фильтр результатов">
+                  <button type="button" data-filter="ALL" class="active">Все <span>0</span></button>
+                  <button type="button" data-filter="HOT">Горячие <span>0</span></button>
+                  <button type="button" data-filter="CHECK">Проверить <span>0</span></button>
+                  <button type="button" data-filter="RISK">Риск <span>0</span></button>
+                </div>
+              </div>
+
+              <div class="result-filters" id="result-filters" aria-label="Фильтры и сортировка результатов">
+                <label class="rf-field"><span>Цена, ₽</span><input id="rf-min-price" type="number" min="0" step="500" inputmode="numeric" placeholder="от" aria-label="Цена от" /></label>
+                <label class="rf-field"><span>до</span><input id="rf-max-price" type="number" min="0" step="500" inputmode="numeric" placeholder="до" aria-label="Цена до" /></label>
+                <label class="rf-field"><span>АКБ от</span>
+                  <select id="rf-min-battery" aria-label="Минимальный заряд аккумулятора">
+                    <option value="">любой</option>
+                    <option value="80">80%</option>
+                    <option value="85">85%</option>
+                    <option value="90">90%</option>
+                  </select>
+                </label>
+                <label class="rf-check"><input id="rf-photo" type="checkbox" /> <span>с фото</span></label>
+                <label class="rf-check"><input id="rf-delivery" type="checkbox" /> <span>доставка</span></label>
+                <label class="rf-check"><input id="rf-favorites" type="checkbox" /> <span>♥ избранное</span></label>
+                <label class="rf-field rf-sort"><span>Сортировка</span>
+                  <select id="rf-sort" aria-label="Сортировка результатов">
+                    <option value="smart">по потенциалу</option>
+                    <option value="profit">по марже</option>
+                    <option value="roi">по ROI</option>
+                    <option value="discount">по скидке к рынку</option>
+                    <option value="price_asc">цена ↑</option>
+                    <option value="price_desc">цена ↓</option>
+                  </select>
+                </label>
+                <button type="button" class="rf-reset hidden" id="rf-reset">Сбросить фильтры</button>
+              </div>
+
+              <div class="deal-list" id="deal-list"></div>
+
+              <div class="scan-skeleton hidden" id="scan-skeleton" aria-hidden="true">
+                <div class="skeleton-card"><i></i><div><b></b><span></span><span></span></div><em></em></div>
+                <div class="skeleton-card"><i></i><div><b></b><span></span><span></span></div><em></em></div>
+                <div class="skeleton-card"><i></i><div><b></b><span></span><span></span></div><em></em></div>
+              </div>
+
+              <div class="no-results hidden" id="no-results">
+                <div class="no-results-icon">⌕</div>
+                <b id="no-results-title">Ничего не нашлось</b>
+                <span id="no-results-text">Попробуй другую модель или переключись на демо-базу.</span>
+                <div class="no-results-actions">
+                  <button type="button" class="soft-btn" id="no-results-demo">Открыть демо-базу</button>
+                  <button type="button" class="soft-btn" data-open-own>Добавить объявления</button>
+                </div>
+              </div>
+
+              <div class="skipped-note hidden" id="skipped-note"></div>
+            </div>
+
+            <aside class="results-aside">
+              <div class="insight-card reveal" id="insight-card">
+                <div class="insight-top"><span>РАЗБОР ЛИДЕРА</span><span class="live-tag"><i></i> ТОП</span></div>
+                <div id="insight-body"></div>
+              </div>
+
+              <div class="how-card reveal" style="--delay:.08s">
+                <div class="insight-top"><span>КАК СЧИТАЕМ</span></div>
+                <ol class="how-steps">
+                  <li><b>01</b><div><strong>Сравниваем с рынком</strong><span>Медиана похожих объявлений той же модели и памяти.</span></div></li>
+                  <li><b>02</b><div><strong>Корректируем цену</strong><span>Реф, eSIM, АКБ и комплект меняют справедливую цену.</span></div></li>
+                  <li><b>03</b><div><strong>Считаем маржу и риски</strong><span>Торг, расходы, предоплата и отзывы продавца.</span></div></li>
+                </ol>
+                <button type="button" class="text-btn" data-open-about>Подробнее о методике ↗</button>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- SHORT INFO BEFORE FOOTER (visible before first search) -->
+      <section class="mini-info" id="mini-info">
+        <div class="container mini-info-grid">
+          <article class="mini-card reveal"><span class="mini-num">01</span><h4>Один запрос — все похожие лоты</h4><p>Ищем совпадения по модели и памяти, чтобы сравнивать сопоставимые телефоны.</p></article>
+          <article class="mini-card reveal" style="--delay:.06s"><span class="mini-num">02</span><h4>Честная цена с поправками</h4><p>Реф, «только eSIM», убитая АКБ и отсутствие комплекта снижают оценку рынка.</p></article>
+          <article class="mini-card reveal" style="--delay:.12s"><span class="mini-num">03</span><h4>Маржа и красные флаги</h4><p>Предоплата, слишком низкая цена и продавец без отзывов не попадут в «горячие».</p></article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <a class="brand brand-small" href="#top" aria-label="FlipScope">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="brand-name">flip<span>scope</span></span>
+        </a>
+        <p>Прототип. Не является инвестиционной рекомендацией или гарантией прибыли. Проверяй телефон и продавца лично.</p>
+        <div class="footer-links">
+          <button type="button" class="beta-link" data-open-exchange>Обмен <span class="beta-pill small">BETA</span></button>
+          <button type="button" data-open-about>О проекте и лицензии</button>
+          <a href="/assets/ATTRIBUTION.md" target="_blank" rel="noopener">Источники</a>
+        </div>
+      </div>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <input type="file" id="file-input" accept=".json,application/json" hidden />
+
+    <!-- OWN LISTINGS MODAL -->
+    <dialog class="modal" id="own-modal">
+      <div class="modal-shell">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow small">СВОЯ ВЫБОРКА</div>
+            <h2>Мои объявления<span>.</span></h2>
+          </div>
+          <button type="button" class="modal-close" data-close="own-modal" aria-label="Закрыть">×</button>
+        </div>
+        <p class="modal-intro">Добавь объявления вручную или импортируй JSON. Они сохраняются только в этом браузере. Для расчёта рынка нужно минимум 4 похожих телефона той же модели и памяти.</p>
+
+        <form id="listing-form" novalidate>
+          <label class="field-label">Название <span>модель и память обязательны</span>
+            <input name="title" required maxlength="160" placeholder="Например, iPhone 15 Pro 256GB" />
+          </label>
+          <div class="field-pair">
+            <label class="field-label">Цена покупки, ₽
+              <input name="price" type="number" min="1" step="1" required placeholder="52000" />
+            </label>
+            <label class="field-label">Город
+              <input name="city" maxlength="60" placeholder="Москва" />
+            </label>
+          </div>
+          <label class="field-label">Описание / состояние
+            <textarea name="description" rows="2" maxlength="600" placeholder="Аккумулятор 89%, комплект, без ремонта…"></textarea>
+          </label>
+          <div class="field-pair">
+            <label class="field-label">Рейтинг продавца
+              <input name="seller_rating" type="number" min="0" max="5" step="0.1" placeholder="4.8" />
+            </label>
+            <label class="field-label">Отзывов
+              <input name="seller_reviews" type="number" min="0" step="1" placeholder="12" />
+            </label>
+          </div>
+          <label class="field-label">Ссылка на объявление <span>необязательно, только avito.ru</span>
+            <input name="url" type="url" maxlength="500" placeholder="https://www.avito.ru/…" />
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" id="import-json-btn">⇧ Импортировать JSON</button>
+            <button type="submit" class="btn btn-lime" id="save-listing-btn">Добавить в выборку <b>＋</b></button>
+          </div>
+        </form>
+
+        <div class="own-divider"><span>В ВЫБОРКЕ</span><i></i></div>
+        <div class="own-list" id="own-list"></div>
+        <div class="own-empty hidden" id="own-empty">Пока пусто. Добавь первое объявление — оно появится здесь.</div>
+      </div>
+    </dialog>
+
+    <!-- DETAIL MODAL -->
+    <dialog class="modal detail-modal" id="detail-modal">
+      <div class="modal-shell" id="detail-content"></div>
+    </dialog>
+
+    <!-- PAYWALL MODAL -->
+    <dialog class="modal paywall-modal" id="paywall-modal">
+      <div class="modal-shell">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow small" id="paywall-eyebrow">ПОДПИСКА FLIPSCOPE</div>
+            <h2 id="paywall-title">Открой безлимит<span>.</span></h2>
+          </div>
+          <button type="button" class="modal-close" data-close="paywall-modal" aria-label="Закрыть">×</button>
+        </div>
+        <p class="modal-intro" id="paywall-intro">Оплата вручную: напиши владельцу, переведи деньги на карту и получи код активации.</p>
+
+        <div class="paywall-used" id="paywall-used">
+          <span>Использовано поисков</span>
+          <div class="paywall-dots" id="paywall-dots" aria-hidden="true"></div>
+          <b id="paywall-used-text">5 / 5</b>
+        </div>
+
+        <div class="paywall-status hidden" id="paywall-status"></div>
+
+        <div class="plans">
+          <article class="plan plan-featured">
+            <div class="plan-badge">30 ДНЕЙ</div>
+            <div class="plan-period">Месяц</div>
+            <div class="plan-price"><span id="plan-price-30">149</span> <small>₽</small></div>
+            <ul>
+              <li>Неограниченные поиски</li>
+              <li>Все модели и разборы сделок</li>
+              <li>Свои объявления и импорт JSON</li>
+            </ul>
+            <button type="button" class="btn btn-lime plan-buy" data-order-plan="30">Заказать <b>→</b></button>
+          </article>
+          <article class="plan">
+            <div class="plan-badge plan-badge-muted">90 ДНЕЙ</div>
+            <div class="plan-period">3 месяца</div>
+            <div class="plan-price"><span id="plan-price-90">399</span> <small>₽</small></div>
+            <div class="plan-permonth" id="plan-permonth">133 ₽ в месяц</div>
+            <ul>
+              <li>Всё из месячной подписки</li>
+              <li id="plan-save-90">Экономия 48 ₽</li>
+            </ul>
+            <button type="button" class="btn btn-ghost plan-buy" data-order-plan="90">Заказать <b>→</b></button>
+          </article>
+        </div>
+
+        <div class="order-box" id="order-box">
+          <div class="order-title">Как оформить подписку</div>
+          <ol class="order-steps">
+            <li>Напиши владельцу в мессенджер и выбери срок.</li>
+            <li>Переведи оплату на карту — реквизиты пришлют в чате или они указаны ниже.</li>
+            <li>Получи код активации, введи его ниже и придумай логин с паролем — подписка привяжется к аккаунту.</li>
+          </ol>
+          <div class="order-contacts" id="order-contacts"></div>
+          <div class="order-card hidden" id="order-card">
+            <span>Карта для перевода</span>
+            <b id="order-card-number"></b>
+            <small id="order-card-holder"></small>
+            <button type="button" class="copy-card-btn" id="copy-card">Копировать номер</button>
+          </div>
+        </div>
+
+        <form class="promo-form" id="promo-form" novalidate>
+          <input id="promo-input" name="promo" maxlength="40" placeholder="Код активации или DEMO" aria-label="Код активации" />
+          <button type="submit" class="btn btn-ghost">Активировать</button>
+        </form>
+
+        <div class="paywall-fineprint"><span class="note-i">i</span><span>Оплата идёт напрямую владельцу на карту, сайт не списывает деньги сам. Код привязывается к аккаунту (логин и пароль) и срабатывает один раз. Для проверки интерфейса можно ввести <b>DEMO</b>.</span></div>
+      </div>
+    </dialog>
+
+    <!-- PROFILE MODAL -->
+    <dialog class="modal profile-modal" id="profile-modal">
+      <div class="modal-shell">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow small">ПРОФИЛЬ</div>
+            <h2 id="profile-title">Профиль<span>.</span></h2>
+          </div>
+          <button type="button" class="modal-close" data-close="profile-modal" aria-label="Закрыть">×</button>
+        </div>
+
+        <div class="profile-status-card" id="profile-status-card">
+          <div class="profile-status-top">
+            <span class="profile-status-badge" id="profile-status-badge">БЕЗ ПОДПИСКИ</span>
+            <span class="profile-status-icon" id="profile-status-icon" aria-hidden="true">○</span>
+          </div>
+          <p id="profile-status-text">У вас пока нет активной подписки.</p>
+          <div class="profile-metrics">
+            <div class="profile-metric"><small>ДОСТУП</small><b id="profile-metric-access">—</b></div>
+            <div class="profile-metric"><small>ПОИСКОВ</small><b id="profile-metric-searches">—</b></div>
+            <div class="profile-metric"><small>СТАТУС</small><b id="profile-metric-status">—</b></div>
+          </div>
+        </div>
+
+        <div class="profile-account-bar" id="profile-account-bar">
+          <div class="profile-account-info">
+            <span class="profile-account-dot" aria-hidden="true"></span>
+            <span id="profile-account-label">Гостевой доступ</span>
+          </div>
+          <button type="button" class="profile-logout-btn hidden" id="profile-logout-btn">Выйти из аккаунта</button>
+        </div>
+
+        <div class="profile-key-box profile-auth-box hidden" id="profile-auth-box">
+          <div class="order-title">Вход в аккаунт</div>
+          <p class="profile-key-hint">Подписка привязана к аккаунту, а не к браузеру: войди с телефона или другого компьютера — доступ сохранится. Один аккаунт — одно активное устройство, новый вход завершает старую сессию.</p>
+          <form class="profile-auth-form" id="account-login-form" novalidate>
+            <input id="profile-login-name" maxlength="32" placeholder="Логин" aria-label="Логин аккаунта" autocomplete="username" />
+            <input id="profile-login-pass" type="password" maxlength="72" placeholder="Пароль" aria-label="Пароль аккаунта" autocomplete="current-password" />
+            <button type="submit" class="btn btn-ghost">Войти</button>
+          </form>
+        </div>
+
+        <div class="profile-key-box">
+          <div class="order-title" id="profile-key-title">Ключ активации подписки</div>
+          <p class="profile-key-hint" id="profile-key-hint">Введи ключ, который выдал владелец после оплаты. Для проверки подойдёт DEMO.</p>
+          <form class="promo-form profile-activate-form" id="profile-code-form" novalidate>
+            <input id="profile-code-input" maxlength="40" placeholder="FS-XXXX-XXXX" aria-label="Ключ активации подписки" autocomplete="off" />
+            <input id="profile-login-input" class="hidden" maxlength="32" placeholder="Логин (3–32 символа)" aria-label="Логин для подписки" autocomplete="username" />
+            <input id="profile-password-input" class="hidden" type="password" maxlength="72" placeholder="Пароль (от 6 символов)" aria-label="Пароль для подписки" autocomplete="new-password" />
+            <button type="submit" class="btn btn-lime">Активировать</button>
+          </form>
+        </div>
+
+        <div class="profile-actions">
+          <a class="btn btn-lime hidden" id="profile-contact-btn" target="_blank" rel="noopener noreferrer">СВЯЗАТЬСЯ С ВЛАДЕЛЬЦЕМ</a>
+          <button type="button" class="btn btn-ghost" id="profile-buy-btn">Оформить подписку</button>
+          <button type="button" class="btn btn-ghost" data-close="profile-modal">Закрыть</button>
+        </div>
+        <div class="paywall-fineprint"><span class="note-i">i</span><span>Подписка привязана к аккаунту (логин и пароль): не потеряется при очистке cookies, а код нельзя передать другому человеку. Максимум одно активное устройство на аккаунт. Оплата — напрямую владельцу на карту.</span></div>
+      </div>
+    </dialog>
+
+    <!-- VIEWER MODAL (3D, грузится только по кнопке) -->
+    <dialog class="modal viewer-modal" id="viewer-modal">
+      <div class="modal-shell viewer-shell">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow small">3D-ПРОСМОТР</div>
+            <h2 id="viewer-title">Модель<span>.</span></h2>
+          </div>
+          <button type="button" class="modal-close" data-close="viewer-modal" aria-label="Закрыть">×</button>
+        </div>
+        <div class="viewer-stage" id="viewer-stage">
+          <div class="viewer-loading">Загружаем 3D-модель…</div>
+        </div>
+        <div class="viewer-foot">
+          <span>Тяни мышью — повернуть · отпусти — модель крутится сама</span>
+          <span id="viewer-note"></span>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ABOUT MODAL -->
+    <dialog class="modal" id="about-modal">
+      <div class="modal-shell about-shell">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow small">О ПРОЕКТЕ</div>
+            <h2>Анализируй. Проверяй. Решай<span>.</span></h2>
+          </div>
+          <button type="button" class="modal-close" data-close="about-modal" aria-label="Закрыть">×</button>
+        </div>
+        <p class="modal-intro">FlipScope — прототип инструмента для перекупов смартфонами. Он сравнивает одинаковые модели и конфигурации, оценивает возможную цену перепродажи, расходы, маржу и простые признаки риска.</p>
+        <div class="about-grid">
+          <div class="about-box"><b>5 поисков бесплатно</b><span>Лимит гостя хранится по анонимному cookie. Подписка привязана к аккаунту (логин и пароль): код активируется один раз, передать его другому нельзя, а вход с нового устройства завершает старую сессию (одно активное устройство на аккаунт).</span></div>
+          <div class="about-box"><b>Данные и Авито</b><span>Вкладка «Авито live» — б/у телефоны 2020–2026 годов по всем городам: флагманы и субфлагманы Apple, Samsung, Xiaomi/Redmi/Poco, Vivo, OPPO, OnePlus, Realme, Honor, Google Pixel, Nothing, Huawei. Фото до 4 штук на лот берутся из карточек Авито. Новые аппараты и магазинные «запечатанные» лоты отфильтровываются. Монитор <b>monitor.py</b> умеет обновлять базу по расписанию и формировать сигналы. Демо-лоты синтетические.</span></div>
+          <div class="about-box"><b>Что даёт подписка</b><span>Безлимитные поиски, сравнение до 4 вариантов одного телефона (цена, состояние, продавец, доставка, вложения), топ возможностей «Где заработать сегодня» с фильтром по бюджету и город, чек-лист осмотра при встрече с заметками и готовое сообщение для торга. Оплата — напрямую владельцу на карту; код привязывается к аккаунту.</span></div>
+          <div class="about-box"><b>Не гарантия прибыли</b><span>Скоринг — ориентир по заложенным правилам. Проверяй IMEI, iCloud/Google-блокировки, состояние экрана, камер и Face ID лично до оплаты.</span></div>
+        </div>
+        <div class="attribution">
+          <b>Изображения и 3D-модель</b>
+          <ul>
+            <li>3D «Apple iPhone 15 Pro Max Black» — polyman (Sketchfab), CC BY 4.0; код репозитория grep-many/apple-iphone-15 — MIT. На сайте используется статичный рендер модели, без WebGL и вращения.</li>
+            <li>Фото: iPhone 15 Pro и iPhone 15 Pro Max — Ka Kit Pang; iPhone 13 mini — DYVER; iPhone 14 Pro Deep Purple — IGeeksBlog; Samsung Galaxy S23 — Hajoon0102; Samsung Galaxy S24 Ultra — FarihF10; Samsung Galaxy S25 Ultra — Alvis Jean (Wikimedia Commons, CC BY-SA 4.0); iPhone 16 Pro Max — Padgriffin (CC BY 4.0); iPhone 17 Pro — Eugen Prostakov (CC BY 4.0); изображения обрезаны.</li>
+            <li>Для подготовки рендера использован Three.js r160 — MIT. Полные ссылки — в <a href="/assets/ATTRIBUTION.md" target="_blank" rel="noopener">ATTRIBUTION.md</a>.</li>
+          </ul>
+        </div>
+        <button type="button" class="btn btn-lime about-close" data-close="about-modal">Понятно</button>
+      </div>
+    </dialog>
+
+    <!-- LIGHTBOX: просмотр фото без перехода на Авито -->
+    <div class="lightbox hidden" id="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фотографий объявления">
+      <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Закрыть просмотр">×</button>
+      <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="Предыдущее фото">‹</button>
+      <div class="lightbox-stage" id="lightbox-stage">
+        <img id="lightbox-img" alt="Фото объявления" draggable="false" />
+      </div>
+      <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="Следующее фото">›</button>
+      <div class="lightbox-bar">
+        <span class="lightbox-counter" id="lightbox-counter">1 / 1</span>
+        <div class="lightbox-thumbs" id="lightbox-thumbs"></div>
+        <span class="lightbox-hint">← → листать · Esc закрыть</span>
+      </div>
+    </div>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

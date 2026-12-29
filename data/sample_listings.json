@@ -1,0 +1,358 @@
+{
+  "note": "Демо-данные для проверки анализатора. Цены и объявления синтетические, не с реального Авито.",
+  "listings": [
+    {
+      "id": "c13-1",
+      "title": "iPhone 13 128GB, аккумулятор 87%, полный комплект",
+      "price": 41000,
+      "description": "Отличное состояние, коробка, чек, зарядка. Москва, встреча у метро.",
+      "city": "Москва",
+      "posted_minutes_ago": 180,
+      "seller_rating": 4.9,
+      "seller_reviews": 28
+    },
+    {
+      "id": "c13-2",
+      "title": "iPhone 13 128 ГБ, как новый",
+      "price": 42000,
+      "description": "Пользовался аккуратно, всегда в чехле. Коробка есть.",
+      "city": "Москва",
+      "posted_minutes_ago": 240,
+      "seller_rating": 4.8,
+      "seller_reviews": 12
+    },
+    {
+      "id": "c13-3",
+      "title": "Айфон 13 128 gb",
+      "price": 39500,
+      "description": "Состояние хорошее, все работает. Без коробки.",
+      "city": "Москва",
+      "posted_minutes_ago": 90,
+      "seller_rating": 4.7,
+      "seller_reviews": 6
+    },
+    {
+      "id": "c13-4",
+      "title": "iPhone 13 128GB",
+      "price": 43000,
+      "description": "Идеальное состояние, комплект, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 500,
+      "seller_rating": 5.0,
+      "seller_reviews": 51
+    },
+    {
+      "id": "c13-5",
+      "title": "iPhone 13 128GB",
+      "price": 40500,
+      "description": "Аккумулятор 85%, мелкие царапины на рамке.",
+      "city": "Москва",
+      "posted_minutes_ago": 120,
+      "seller_rating": 4.6,
+      "seller_reviews": 9
+    },
+    {
+      "id": "c13-6",
+      "title": "iPhone 13 128GB",
+      "price": 41500,
+      "description": "Все работает, коробка, зарядка.",
+      "city": "Москва",
+      "posted_minutes_ago": 300,
+      "seller_rating": 4.8,
+      "seller_reviews": 17
+    },
+    {
+      "id": "hot-iphone13",
+      "title": "iPhone 13 128GB, аккумулятор 89%, комплект",
+      "price": 29000,
+      "description": "Отличное состояние, коробка, чек, зарядка. Срочно, торг у капота.",
+      "city": "Москва",
+      "posted_minutes_ago": 8,
+      "seller_rating": 4.9,
+      "seller_reviews": 34
+    },
+    {
+      "id": "scam-iphone13",
+      "title": "iPhone 13 128GB, срочно, предоплата",
+      "price": 20000,
+      "description": "Отправлю СДЭК после предоплаты, встречаться нет времени, писать в WhatsApp.",
+      "city": "Москва",
+      "posted_minutes_ago": 25,
+      "seller_rating": null,
+      "seller_reviews": 0
+    },
+    {
+      "id": "parts-iphone13",
+      "title": "iPhone 13 128GB на запчасти",
+      "price": 12000,
+      "description": "Не включается, экран разбит, продаю как есть.",
+      "city": "Москва",
+      "posted_minutes_ago": 45,
+      "seller_rating": 4.2,
+      "seller_reviews": 3
+    },
+    {
+      "id": "accessory-iphone13",
+      "title": "Чехол для iPhone 13 128GB, оригинальный",
+      "price": 700,
+      "description": "Новый кожаный чехол.",
+      "city": "Москва",
+      "posted_minutes_ago": 60,
+      "seller_rating": 4.9,
+      "seller_reviews": 44
+    },
+    {
+      "id": "refurb-iphone13",
+      "title": "iPhone 13 128GB, экран заменен",
+      "price": 31000,
+      "description": "Экран заменен на аналог, аккумулятор 100%, работает отлично.",
+      "city": "Москва",
+      "posted_minutes_ago": 55,
+      "seller_rating": 4.7,
+      "seller_reviews": 14
+    },
+    {
+      "id": "fake-iphone13",
+      "title": "iPhone 13 128GB реплика, новый",
+      "price": 8000,
+      "description": "Копия 1 в 1, все функции работают.",
+      "city": "Москва",
+      "posted_minutes_ago": 15,
+      "seller_rating": 4.0,
+      "seller_reviews": 2
+    },
+
+    {
+      "id": "c14p-1",
+      "title": "iPhone 14 Pro 256GB, аккумулятор 91%",
+      "price": 68000,
+      "description": "Хорошее состояние, коробка, чек. Face ID работает.",
+      "city": "Москва",
+      "posted_minutes_ago": 150,
+      "seller_rating": 4.8,
+      "seller_reviews": 23
+    },
+    {
+      "id": "c14p-2",
+      "title": "iPhone 14 Pro 256 ГБ",
+      "price": 69000,
+      "description": "Отличное состояние, полный комплект.",
+      "city": "Москва",
+      "posted_minutes_ago": 220,
+      "seller_rating": 4.9,
+      "seller_reviews": 31
+    },
+    {
+      "id": "c14p-3",
+      "title": "iPhone 14 Pro 256GB",
+      "price": 70000,
+      "description": "Все работает, аккумулятор 88%, без коробки.",
+      "city": "Москва",
+      "posted_minutes_ago": 80,
+      "seller_rating": 4.7,
+      "seller_reviews": 11
+    },
+    {
+      "id": "c14p-4",
+      "title": "iPhone 14 Pro 256GB",
+      "price": 71000,
+      "description": "Состояние отличное, коробка, зарядка.",
+      "city": "Москва",
+      "posted_minutes_ago": 340,
+      "seller_rating": 4.8,
+      "seller_reviews": 19
+    },
+    {
+      "id": "c14p-5",
+      "title": "iPhone 14 Pro 256GB",
+      "price": 72000,
+      "description": "Аккумулятор 90%, полный комплект, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 420,
+      "seller_rating": 5.0,
+      "seller_reviews": 40
+    },
+    {
+      "id": "c14p-6",
+      "title": "iPhone 14 Pro 256GB",
+      "price": 73000,
+      "description": "Идеальное состояние, коробка, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 600,
+      "seller_rating": 4.9,
+      "seller_reviews": 27
+    },
+    {
+      "id": "hot-iphone14pro",
+      "title": "iPhone 14 Pro 256GB, акб 86%, полный комплект",
+      "price": 54000,
+      "description": "Идеальное состояние, коробка, чек, Face ID работает.",
+      "city": "Москва",
+      "posted_minutes_ago": 20,
+      "seller_rating": 4.8,
+      "seller_reviews": 21
+    },
+
+    {
+      "id": "c15p-1",
+      "title": "iPhone 15 Pro 256GB",
+      "price": 64000,
+      "description": "Отличное состояние, аккумулятор 92%, коробка.",
+      "city": "Москва",
+      "posted_minutes_ago": 200,
+      "seller_rating": 4.9,
+      "seller_reviews": 36
+    },
+    {
+      "id": "c15p-2",
+      "title": "iPhone 15 Pro 256 ГБ",
+      "price": 65000,
+      "description": "Все работает, полный комплект, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 260,
+      "seller_rating": 4.8,
+      "seller_reviews": 15
+    },
+    {
+      "id": "c15p-3",
+      "title": "iPhone 15 Pro 256GB",
+      "price": 66000,
+      "description": "Хорошее состояние, аккумулятор 89%, без коробки.",
+      "city": "Москва",
+      "posted_minutes_ago": 110,
+      "seller_rating": 4.7,
+      "seller_reviews": 8
+    },
+    {
+      "id": "c15p-4",
+      "title": "iPhone 15 Pro 256GB",
+      "price": 67000,
+      "description": "Отличное состояние, коробка, зарядка.",
+      "city": "Москва",
+      "posted_minutes_ago": 380,
+      "seller_rating": 4.9,
+      "seller_reviews": 22
+    },
+    {
+      "id": "c15p-5",
+      "title": "iPhone 15 Pro 256GB",
+      "price": 68000,
+      "description": "Аккумулятор 94%, полный комплект, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 520,
+      "seller_rating": 5.0,
+      "seller_reviews": 48
+    },
+    {
+      "id": "c15p-6",
+      "title": "iPhone 15 Pro 256GB",
+      "price": 69000,
+      "description": "Идеальное состояние, коробка, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 700,
+      "seller_rating": 4.8,
+      "seller_reviews": 26
+    },
+    {
+      "id": "hot-iphone15pro",
+      "title": "iPhone 15 Pro 256GB, аккумулятор 88%, комплект",
+      "price": 48000,
+      "description": "Отличное состояние, коробка, чек, все работает.",
+      "city": "Москва",
+      "posted_minutes_ago": 12,
+      "seller_rating": 4.9,
+      "seller_reviews": 47
+    },
+    {
+      "id": "esim-iphone15pro",
+      "title": "iPhone 15 Pro 256GB, только eSIM, США",
+      "price": 52000,
+      "description": "Американская версия, eSim, состояние отличное, аккумулятор 95%.",
+      "city": "Москва",
+      "posted_minutes_ago": 40,
+      "seller_rating": 4.7,
+      "seller_reviews": 11
+    },
+
+    {
+      "id": "cs23-1",
+      "title": "Samsung Galaxy S23 256GB",
+      "price": 40000,
+      "description": "Отличное состояние, аккумулятор 89%, коробка.",
+      "city": "Москва",
+      "posted_minutes_ago": 210,
+      "seller_rating": 4.8,
+      "seller_reviews": 18
+    },
+    {
+      "id": "cs23-2",
+      "title": "Samsung Galaxy S23 256 ГБ",
+      "price": 40500,
+      "description": "Все работает, полный комплект.",
+      "city": "Москва",
+      "posted_minutes_ago": 170,
+      "seller_rating": 4.7,
+      "seller_reviews": 9
+    },
+    {
+      "id": "cs23-3",
+      "title": "Samsung Galaxy S23 256GB",
+      "price": 41000,
+      "description": "Хорошее состояние, без коробки.",
+      "city": "Москва",
+      "posted_minutes_ago": 100,
+      "seller_rating": 4.6,
+      "seller_reviews": 5
+    },
+    {
+      "id": "cs23-4",
+      "title": "Samsung Galaxy S23 256GB",
+      "price": 41500,
+      "description": "Отличное состояние, коробка, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 320,
+      "seller_rating": 4.9,
+      "seller_reviews": 24
+    },
+    {
+      "id": "cs23-5",
+      "title": "Samsung Galaxy S23 256GB",
+      "price": 42000,
+      "description": "Аккумулятор 92%, полный комплект.",
+      "city": "Москва",
+      "posted_minutes_ago": 450,
+      "seller_rating": 5.0,
+      "seller_reviews": 33
+    },
+    {
+      "id": "cs23-6",
+      "title": "Samsung Galaxy S23 256GB",
+      "price": 42500,
+      "description": "Идеальное состояние, коробка, зарядка.",
+      "city": "Москва",
+      "posted_minutes_ago": 610,
+      "seller_rating": 4.8,
+      "seller_reviews": 16
+    },
+    {
+      "id": "hot-s23",
+      "title": "Samsung Galaxy S23 256GB, аккумулятор 90%, комплект",
+      "price": 30000,
+      "description": "Отличное состояние, коробка, чек.",
+      "city": "Москва",
+      "posted_minutes_ago": 30,
+      "seller_rating": 4.8,
+      "seller_reviews": 19
+    },
+    {
+      "id": "unknown-a05",
+      "title": "Samsung Galaxy A05 64GB",
+      "price": 8000,
+      "description": "Состояние хорошее, коробка.",
+      "city": "Москва",
+      "posted_minutes_ago": 75,
+      "seller_rating": 4.5,
+      "seller_reviews": 4
+    }
+  ]
+}

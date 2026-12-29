@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>BRIDGE_LOADING</title></head>
+<body style="font:12px monospace;background:#111;color:#ddd;padding:16px">
+<pre id="out">loading…</pre>
+<script>
+(async () => {
+  try {
+    const raw = decodeURIComponent(location.hash.slice(1));
+    const json = decodeURIComponent(escape(atob(raw)));
+    const payload = JSON.parse(json);
+    const res = await fetch("/api/ingest-avito", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    window.__bridgeResult = data;
+    document.title = "BRIDGE_DONE";
+    document.getElementById("out").textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    window.__bridgeResult = { error: String(error) };
+    document.title = "BRIDGE_ERROR";
+    document.getElementById("out").textContent = String(error);
+  }
+})();
+</script>
+</body></html>

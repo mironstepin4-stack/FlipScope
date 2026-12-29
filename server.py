@@ -1,0 +1,2603 @@
+from __future__ import annotations
+
+import gzip
+import hashlib
+import hmac
+import json
+import mimetypes
+import os
+import re
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+from datetime import datetime, timedelta, timezone
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from phone_hunter.models import Listing
+from phone_hunter.normalize import extract_flags, parse_phone
+from phone_hunter.scoring import Settings, analyze_listings
+
+ROOT = Path(__file__).resolve().parent
+WEB_ROOT = ROOT / "web"
+SAMPLE_FILE = ROOT / "data" / "sample_listings.json"
+USAGE_FILE = ROOT / "data" / "usage.json"
+LIVE_FILE = ROOT / "data" / "avito_live.json"
+ALERTS_FILE = ROOT / "data" / "alerts.json"
+ALERT_STATE_FILE = ROOT / "data" / "alert_state.json"
+CODES_FILE = ROOT / "data" / "activation_codes.json"
+SETTINGS_FILE = ROOT / "data" / "settings.json"
+ACCOUNTS_FILE = ROOT / "data" / "accounts.json"
+
+
+def _load_dotenv(path: Path) -> None:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv(ROOT / ".env")
+
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("FLIPSCOPE_PORT", "8765"))
+MAX_BODY = 2_000_000
+FREE_LIMIT = max(1, int(os.environ.get("FLIPSCOPE_FREE_LIMIT", "5")))
+PROMO_CODE = os.environ.get("FLIPSCOPE_PROMO_CODE", "DEMO").strip().upper()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8765").rstrip("/")
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+ALERT_TIERS = {
+    tier.strip().upper()
+    for tier in os.environ.get("ALERT_TIERS", "HOT,CHECK").split(",")
+    if tier.strip()
+}
+CSP_HEADER = (
+    "default-src 'self'; "
+    "img-src 'self' data: https://img.avito.st https://*.img.avito.st; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+    "connect-src 'self' blob:; "
+    "worker-src 'self' blob:; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+)
+COOKIE_NAME = "fs_uid"
+COOKIE_MAX_AGE = 60 * 60 * 24 * 365
+SESSION_COOKIE = "fs_session"
+SESSION_MAX_AGE = 60 * 60 * 24 * 365
+MAX_DEVICES = max(1, min(10, int(os.environ.get("FLIPSCOPE_MAX_DEVICES", "1"))))
+
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("model/gltf-binary", ".glb")
+
+
+class UsageStore:
+    """Простой счётчик поисков по анонимному cookie. Не заменяет настоящую авторизацию."""
+
+    def __init__(self, path: Path, free_limit: int) -> None:
+        self.path = path
+        self.free_limit = free_limit
+        self._lock = threading.Lock()
+        self._data: dict[str, dict] = {}
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                self._data = raw
+        except (OSError, json.JSONDecodeError):
+            self._data = {}
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self._data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def _entry(self, client_id: str) -> dict:
+        entry = self._data.setdefault(client_id, {"used": 0, "subscribed": False})
+        entry.setdefault("used", 0)
+        entry.setdefault("subscribed", False)
+        return entry
+
+    def _snapshot(self, entry: dict) -> dict:
+        used = int(entry.get("used", 0))
+        until_raw = entry.get("subscribed_until")
+        until_dt = None
+        if until_raw:
+            try:
+                until_dt = datetime.fromisoformat(str(until_raw))
+                if until_dt.tzinfo is None:
+                    until_dt = until_dt.replace(tzinfo=timezone.utc)
+            except ValueError:
+                until_dt = None
+        subscribed = bool(entry.get("subscribed"))
+        if subscribed and until_dt is not None and until_dt <= datetime.now(timezone.utc):
+            subscribed = False
+        revoked = bool(entry.get("revoked")) and not subscribed
+        remaining = 0 if (subscribed or revoked) else max(0, self.free_limit - used)
+        return {
+            "used": used,
+            "limit": self.free_limit,
+            "remaining": remaining,
+            "subscribed": subscribed,
+            "subscribed_until": until_dt.isoformat(timespec="seconds") if subscribed and until_dt else None,
+            "plan": entry.get("plan") if subscribed else None,
+            "revoked": revoked,
+            "revoked_at": entry.get("revoked_at") if revoked else None,
+            "revoked_reason": str(entry.get("revoked_reason") or "") if revoked else "",
+        }
+
+    def snapshot(self, client_id: str) -> dict:
+        with self._lock:
+            return self._snapshot(self._entry(client_id))
+
+    def record_search(self, client_id: str) -> tuple[bool, dict]:
+        with self._lock:
+            entry = self._entry(client_id)
+            snap = self._snapshot(entry)
+            if snap["subscribed"]:
+                return True, snap
+            if entry["used"] >= self.free_limit:
+                return False, snap
+            entry["used"] = int(entry["used"]) + 1
+            entry["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self._save()
+            return True, self._snapshot(entry)
+
+    def activate_promo(self, client_id: str, code: str) -> bool:
+        if not code or code.strip().upper() != PROMO_CODE:
+            return False
+        with self._lock:
+            entry = self._entry(client_id)
+            entry["subscribed"] = True
+            entry["subscribed_until"] = None
+            entry["plan"] = "DEMO"
+            entry["revoked"] = False
+            entry["revoked_at"] = None
+            entry["revoked_reason"] = ""
+            entry["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self._save()
+            return True
+
+    def activate_days(self, client_id: str, days: int, plan: str = "") -> dict:
+        """Выдаёт/продлевает подписку на days дней. Если подписка активна — продлевает от даты окончания."""
+        with self._lock:
+            entry = self._entry(client_id)
+            now = datetime.now(timezone.utc)
+            base = now
+            if entry.get("subscribed") and entry.get("subscribed_until"):
+                try:
+                    current = datetime.fromisoformat(str(entry["subscribed_until"]))
+                    if current.tzinfo is None:
+                        current = current.replace(tzinfo=timezone.utc)
+                    if current > now:
+                        base = current
+                except ValueError:
+                    pass
+            new_until = base + timedelta(days=max(1, int(days)))
+            entry["subscribed"] = True
+            entry["subscribed_until"] = new_until.isoformat(timespec="seconds")
+            entry["plan"] = plan or f"{days} дней"
+            entry["revoked"] = False
+            entry["revoked_at"] = None
+            entry["revoked_reason"] = ""
+            entry["updated_at"] = now.isoformat(timespec="seconds")
+            entry["subscribed_at"] = now.isoformat(timespec="seconds")
+            self._save()
+            return self._snapshot(entry)
+
+    def revoke(self, client_id: str, reason: str = "", mark_revoked: bool = True) -> None:
+        """Останавливает гостевую подписку.
+        mark_revoked=True — владелец отозвал доступ: клиент увидит «Подписка отозвана» и причину.
+        mark_revoked=False — технический перенос подписки в аккаунт, без статуса отзыва.
+        """
+        with self._lock:
+            entry = self._entry(client_id)
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            entry["subscribed"] = False
+            entry["subscribed_until"] = None
+            entry["plan"] = None
+            entry["revoked"] = bool(mark_revoked)
+            entry["revoked_at"] = now if mark_revoked else None
+            entry["revoked_reason"] = str(reason or "").strip()[:200] if mark_revoked else ""
+            entry["used"] = max(int(entry.get("used", 0)), self.free_limit)
+            entry["updated_at"] = now
+            self._save()
+
+    def stats(self) -> dict:
+        with self._lock:
+            active = 0
+            total = 0
+            now = datetime.now(timezone.utc)
+            for entry in self._data.values():
+                if not isinstance(entry, dict):
+                    continue
+                total += 1
+                if not entry.get("subscribed"):
+                    continue
+                until_raw = entry.get("subscribed_until")
+                if not until_raw:
+                    active += 1
+                    continue
+                try:
+                    until = datetime.fromisoformat(str(until_raw))
+                    if until.tzinfo is None:
+                        until = until.replace(tzinfo=timezone.utc)
+                    if until > now:
+                        active += 1
+                except ValueError:
+                    active += 1
+            return {"active_subscriptions": active, "total_clients": total}
+
+
+LOGIN_RE = re.compile(r"^[a-zA-Z0-9_.@-]{3,32}$")
+PBKDF2_ROUNDS = 150_000
+
+
+def _validate_credentials(login: object, password: object) -> tuple[str, str, str | None]:
+    login_clean = str(login or "").strip()
+    password_text = str(password or "")
+    if not LOGIN_RE.match(login_clean):
+        return "", "", "Логин: 3–32 символа, латиница, цифры и _ . @ -"
+    if len(password_text) < 6 or len(password_text) > 72:
+        return "", "", "Пароль должен быть от 6 до 72 символов"
+    return login_clean, password_text, None
+
+
+class AccountsStore:
+    """Аккаунты подписчиков: логин + пароль (PBKDF2), сессии устройств и срок подписки."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._accounts: dict[str, dict] = {}
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("accounts"), dict):
+                self._accounts = raw["accounts"]
+        except (OSError, json.JSONDecodeError):
+            self._accounts = {}
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"accounts": self._accounts}, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    @staticmethod
+    def _hash_password(password: str, salt_hex: str) -> str:
+        return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), PBKDF2_ROUNDS).hex()
+
+    @staticmethod
+    def _hash_token(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def _find_by_login(self, login_lower: str) -> dict | None:
+        for account in self._accounts.values():
+            if isinstance(account, dict) and account.get("login_lower") == login_lower:
+                return account
+        return None
+
+    def authenticate(self, login: str, password: str) -> str | None:
+        login_lower = str(login or "").strip().lower()
+        with self._lock:
+            account = self._find_by_login(login_lower)
+            if not account:
+                return None
+            salt = str(account.get("pass_salt") or "")
+            expected = str(account.get("pass_hash") or "")
+            try:
+                actual = self._hash_password(str(password or ""), salt)
+            except ValueError:
+                return None
+            if not hmac.compare_digest(actual, expected):
+                return None
+            account["last_login_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self._save()
+            return str(account.get("id"))
+
+    def ensure_account(self, login: str, password: str) -> tuple[str | None, str | None]:
+        """Возвращает существующий аккаунт (если пароль верный) или создаёт новый."""
+        login_clean = str(login or "").strip()
+        login_lower = login_clean.lower()
+        with self._lock:
+            account = self._find_by_login(login_lower)
+            if account:
+                salt = str(account.get("pass_salt") or "")
+                expected = str(account.get("pass_hash") or "")
+                try:
+                    actual = self._hash_password(str(password or ""), salt)
+                except ValueError:
+                    actual = ""
+                if not hmac.compare_digest(actual, expected):
+                    return None, "Логин уже занят. Если это твой аккаунт — введи верный пароль, чтобы продлить подписку."
+                account["last_login_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                self._save()
+                return str(account.get("id")), None
+            salt = secrets.token_hex(16)
+            account_id = secrets.token_hex(8)
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self._accounts[account_id] = {
+                "id": account_id,
+                "login": login_clean,
+                "login_lower": login_lower,
+                "pass_salt": salt,
+                "pass_hash": self._hash_password(password, salt),
+                "created_at": now,
+                "last_login_at": now,
+                "subscribed": False,
+                "subscribed_until": None,
+                "plan": "",
+                "devices": {},
+            }
+            self._save()
+            return account_id, None
+
+    def grant(self, account_id: str, days: int = 0, plan: str = "", use_until: str | None = None) -> bool:
+        with self._lock:
+            account = self._accounts.get(account_id)
+            if not isinstance(account, dict):
+                return False
+            now = datetime.now(timezone.utc)
+            current = _parse_iso(account.get("subscribed_until"))
+            if use_until:
+                migrated = _parse_iso(use_until)
+                new_until = migrated if migrated and migrated > now else now + timedelta(days=1)
+                if current and current > new_until:
+                    new_until = current
+            else:
+                base = current if (account.get("subscribed") and current and current > now) else now
+                new_until = base + timedelta(days=max(1, int(days)))
+            account["subscribed"] = True
+            account["subscribed_until"] = new_until.isoformat(timespec="seconds")
+            account["plan"] = plan or f"{max(1, int(days))} дней"
+            account["revoked"] = False
+            account["revoked_at"] = None
+            account["revoked_reason"] = ""
+            account["updated_at"] = now.isoformat(timespec="seconds")
+            if not use_until:
+                account["subscribed_at"] = now.isoformat(timespec="seconds")
+            self._save()
+            return True
+
+    def revoke(self, account_id: str, reason: str = "") -> None:
+        """Отзывает подписку аккаунта. Сессии сохраняются, чтобы клиент увидел статус «Подписка отозвана» и причину."""
+        with self._lock:
+            account = self._accounts.get(account_id)
+            if not isinstance(account, dict):
+                return
+            now = datetime.now(timezone.utc)
+            account["subscribed"] = False
+            account["subscribed_until"] = None
+            account["plan"] = ""
+            account["revoked"] = True
+            account["revoked_at"] = now.isoformat(timespec="seconds")
+            account["revoked_reason"] = str(reason or "").strip()[:200]
+            account["updated_at"] = now.isoformat(timespec="seconds")
+            self._save()
+
+    def add_device(self, account_id: str, token: str, user_agent: str = "") -> bool:
+        """Привязывает новую сессию; лишние устройства отключаются (FLIPSCOPE_MAX_DEVICES, по умолчанию 1)."""
+        if not account_id or not token:
+            return False
+        with self._lock:
+            account = self._accounts.get(account_id)
+            if not isinstance(account, dict):
+                return False
+            devices = account.get("devices") if isinstance(account.get("devices"), dict) else {}
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            devices[self._hash_token(token)] = {
+                "created_at": now,
+                "created_ts": time.time(),
+                "last_seen_at": now,
+                "user_agent": str(user_agent or "")[:180],
+            }
+            if len(devices) > MAX_DEVICES:
+                ordered = sorted(
+                    devices.items(),
+                    key=lambda item: float((item[1] or {}).get("created_ts") or 0.0),
+                    reverse=True,
+                )
+                devices = dict(ordered[:MAX_DEVICES])
+            account["devices"] = devices
+            self._save()
+            return True
+
+    def resolve(self, token: str) -> str | None:
+        if not token:
+            return None
+        token_hash = self._hash_token(token)
+        with self._lock:
+            for account_id, account in self._accounts.items():
+                if not isinstance(account, dict):
+                    continue
+                devices = account.get("devices")
+                if isinstance(devices, dict) and token_hash in devices:
+                    devices[token_hash]["last_seen_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    return str(account_id)
+        return None
+
+    def remove_device(self, token: str) -> None:
+        if not token:
+            return
+        token_hash = self._hash_token(token)
+        with self._lock:
+            changed = False
+            for account in self._accounts.values():
+                if isinstance(account, dict) and isinstance(account.get("devices"), dict):
+                    if token_hash in account["devices"]:
+                        account["devices"].pop(token_hash, None)
+                        changed = True
+            if changed:
+                self._save()
+
+    def snapshot(self, account_id: str | None) -> dict | None:
+        if not account_id:
+            return None
+        with self._lock:
+            account = self._accounts.get(account_id)
+            if not isinstance(account, dict):
+                return None
+            until = _parse_iso(account.get("subscribed_until"))
+            now = datetime.now(timezone.utc)
+            active = bool(account.get("subscribed")) and (until is None or until > now)
+            revoked = bool(account.get("revoked")) and not active
+            return {
+                "id": account_id,
+                "login": str(account.get("login") or ""),
+                "subscribed": active,
+                "subscribed_until": until.isoformat(timespec="seconds") if active and until else None,
+                "plan": account.get("plan") or "" if active else "",
+                "devices": len(account.get("devices") or {}) if isinstance(account.get("devices"), dict) else 0,
+                "max_devices": MAX_DEVICES,
+                "expired": bool(not active and not revoked and account.get("subscribed_until")),
+                "revoked": revoked,
+                "revoked_at": account.get("revoked_at") if revoked else None,
+                "revoked_reason": str(account.get("revoked_reason") or "") if revoked else "",
+            }
+
+    def stats(self) -> dict:
+        with self._lock:
+            total = len(self._accounts)
+            active = 0
+            now = datetime.now(timezone.utc)
+            for account in self._accounts.values():
+                if not isinstance(account, dict) or not account.get("subscribed"):
+                    continue
+                until = _parse_iso(account.get("subscribed_until"))
+                if until is None or until > now:
+                    active += 1
+            return {"accounts": total, "active_subscriptions": active}
+
+
+USAGE = UsageStore(USAGE_FILE, FREE_LIMIT)
+ACCOUNTS = AccountsStore(ACCOUNTS_FILE)
+_AUTH_LOCK = threading.Lock()
+_AUTH_FAILS: dict[str, list[float]] = {}
+AUTH_MAX_FAILS = 10
+AUTH_WINDOW_SEC = 600
+
+
+def _auth_blocked(key: str) -> bool:
+    now = time.time()
+    with _AUTH_LOCK:
+        fails = [stamp for stamp in _AUTH_FAILS.get(key, []) if now - stamp < AUTH_WINDOW_SEC]
+        _AUTH_FAILS[key] = fails
+        return len(fails) >= AUTH_MAX_FAILS
+
+
+def _auth_fail(key: str) -> None:
+    now = time.time()
+    with _AUTH_LOCK:
+        fails = [stamp for stamp in _AUTH_FAILS.get(key, []) if now - stamp < AUTH_WINDOW_SEC]
+        fails.append(now)
+        _AUTH_FAILS[key] = fails
+
+
+def _auth_clear(key: str) -> None:
+    with _AUTH_LOCK:
+        _AUTH_FAILS.pop(key, None)
+
+
+_RATE_LOCK = threading.Lock()
+_RATE_HITS: dict[str, list[float]] = {}
+
+
+def _rate_ok(key: str, limit: int, window: float = 60.0) -> bool:
+    """Простой лимит запросов в минуту на IP (защита от перебора и парсинга)."""
+    now = time.time()
+    with _RATE_LOCK:
+        hits = [stamp for stamp in _RATE_HITS.get(key, []) if now - stamp < window]
+        if len(hits) >= limit:
+            _RATE_HITS[key] = hits
+            return False
+        hits.append(now)
+        _RATE_HITS[key] = hits
+        if len(_RATE_HITS) > 4000:
+            for stale in [k for k, v in _RATE_HITS.items() if not v or now - v[-1] > 600]:
+                _RATE_HITS.pop(stale, None)
+        return True
+
+
+def _apply_account(usage: dict, account: dict | None) -> dict:
+    """Добавляет к гостевому снимку данные аккаунта; активная подписка аккаунта даёт безлимит."""
+    usage.setdefault("revoked", False)
+    usage.setdefault("revoked_at", None)
+    usage.setdefault("revoked_reason", "")
+    if not account:
+        usage["account"] = None
+        return usage
+    usage["account"] = {
+        "login": account["login"],
+        "devices": account["devices"],
+        "max_devices": account["max_devices"],
+        "expired": account["expired"],
+        "revoked": account["revoked"],
+        "revoked_at": account["revoked_at"],
+        "revoked_reason": account["revoked_reason"],
+    }
+    if account["subscribed"]:
+        usage["subscribed"] = True
+        usage["remaining"] = 0
+        usage["subscribed_until"] = account["subscribed_until"]
+        usage["plan"] = account["plan"]
+        usage["revoked"] = False
+        usage["revoked_at"] = None
+        usage["revoked_reason"] = ""
+    elif account["revoked"]:
+        # Владелец отозвал подписку: клиент видит статус и причину, но доступ остановлен.
+        usage["subscribed"] = False
+        usage["remaining"] = 0
+        usage["subscribed_until"] = None
+        usage["plan"] = None
+        usage["revoked"] = True
+        usage["revoked_at"] = account["revoked_at"]
+        usage["revoked_reason"] = account["revoked_reason"]
+    else:
+        usage["revoked"] = False
+        usage["revoked_at"] = None
+        usage["revoked_reason"] = ""
+    return usage
+LIVE_LOCK = threading.Lock()
+CODES_LOCK = threading.Lock()
+ADMIN_LOCK = threading.Lock()
+ADMIN_TOKENS: dict[str, float] = {}
+ADMIN_TOKEN_TTL = 12 * 60 * 60
+ADMIN_COOKIE = "fs_admin"
+CODE_TTL_DAYS = 30
+DEFAULT_SETTINGS = {
+    "contact_telegram": os.environ.get("CONTACT_TELEGRAM", "").strip().lstrip("@"),
+    "contact_whatsapp": os.environ.get("CONTACT_WHATSAPP", "").strip(),
+    "contact_vk": os.environ.get("CONTACT_VK", "").strip(),
+    "card_number": os.environ.get("CARD_NUMBER", "").strip(),
+    "card_holder": os.environ.get("CARD_HOLDER", "").strip(),
+    "price_30": 149,
+    "price_90": 399,
+}
+
+
+def _normalize_query(query: str) -> list[str]:
+    text = (query or "").lower().replace("ё", "е")
+    replacements = {
+        "айфон": "iphone",
+        "эпл": "apple",
+        "самсунг": "samsung",
+        "галакси": "samsung galaxy",
+        "гб": "gb",
+        "гиг": "gb",
+        "тб": "tb",
+    }
+    for source, target in replacements.items():
+        text = text.replace(source, target)
+    return [token for token in re.split(r"[\s,;+/]+", text) if token]
+
+
+_MATCH_REPLACEMENTS = (
+    ("айфон", "iphone"), ("эпл", "apple"), ("самсунг", "samsung"), ("галакси", "galaxy"),
+    ("оппо", "oppo"), ("ванплас", "oneplus"), ("ван плюс", "oneplus"), ("реалми", "realme"),
+    ("хонор", "honor"), ("пиксель", "pixel"), ("сяоми", "xiaomi"), ("редми", "redmi"),
+    ("поко", "poco"), ("виво", "vivo"), ("гб", "gb"), ("гиг", "gb"), ("тб", "tb"),
+)
+
+CITY_ALIASES = {
+    "спб": "санкт-петербург", "питер": "санкт-петербург", "мск": "москва",
+    "екб": "екатеринбург", "нск": "новосибирск", "нн": "нижний новгород",
+    "крд": "краснодар", "ростов": "ростов-на-дону", "екат": "екатеринбург",
+}
+
+CONDITION_COEF = {
+    "excellent": (1.03, "Отличное"), "good": (1.0, "Хорошее"), "average": (0.85, "Среднее"),
+    "repair": (0.6, "Требует ремонта"), "parts": (0.35, "На запчасти"),
+    "отличное": (1.03, "Отличное"), "хорошее": (1.0, "Хорошее"), "среднее": (0.85, "Среднее"),
+    "требует ремонта": (0.6, "Требует ремонта"), "на запчасти": (0.35, "На запчасти"),
+}
+
+
+def _match_norm(text: object) -> str:
+    value = str(text or "").lower().replace("ё", "е").replace("\u00a0", " ")
+    for source, target in _MATCH_REPLACEMENTS:
+        value = value.replace(source, target)
+    value = re.sub(r"(\d)\s+(gb|tb)\b", r"\1\2", value)
+    value = re.sub(r"\s+", " ", value)
+    return value
+
+
+def _match_tokens(text: object) -> list[str]:
+    return [token for token in re.split(r"[\s,;+]+", _match_norm(text)) if len(token) >= 2 or token.isdigit()]
+
+
+def _norm_city(value: object) -> str:
+    text = str(value or "").lower().replace("ё", "е").strip()
+    text = re.sub(r"^(?:г\.?\s*|город\s+)", "", text).strip()
+    text = re.sub(r"\s+", " ", text)
+    return CITY_ALIASES.get(text, text)
+
+
+CATALOG_3D = {
+    "iphone 15 pro max": "/assets/models/iphone15.glb",
+    "iphone 14 pro max": "/assets/models/iphone14promax.glb",
+}
+
+
+_CATALOG_LOCK = threading.Lock()
+_CATALOG_CACHE: dict = {"key": None, "data": None}
+
+
+def _price_stats(prices: list[float]) -> tuple[int, int, int] | None:
+    """Количество, минимум и медиана по «реалистичным» ценам (отсекаем явный мусор)."""
+    if not prices:
+        return None
+    ordered = sorted(prices)
+    median = ordered[len(ordered) // 2] if len(ordered) % 2 else (ordered[len(ordered) // 2 - 1] + ordered[len(ordered) // 2]) / 2
+    realistic = [price for price in ordered if price >= median * 0.3]
+    if realistic:
+        ordered = realistic
+    return len(ordered), round(ordered[0]), round(median)
+
+
+def _catalog_base() -> dict:
+    """Каталог по всей живой базе с разбивкой по городам; пересобирается при изменении avito_live.json."""
+    try:
+        stat = LIVE_FILE.stat()
+        cache_key = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        cache_key = None
+    with _CATALOG_LOCK:
+        if cache_key is not None and _CATALOG_CACHE["key"] == cache_key and _CATALOG_CACHE["data"]:
+            return _CATALOG_CACHE["data"]
+
+    rows = _load_live_rows()
+    groups: dict[str, dict] = {}
+    brands: dict[str, int] = {}
+    for row in rows:
+        title = str(row.get("title") or "")
+        description = str(row.get("description") or "")
+        config = parse_phone(title, description)
+        if config is None:
+            continue
+        # «Только обмен», «продано» и «цена-приманка» — не реальные продажи:
+        # цена условная, в статистику каталога такие лоты не идут.
+        flags = extract_flags(title, description)
+        if flags.exchange_only or flags.is_sold or flags.price_bait:
+            continue
+        brands[config.brand] = brands.get(config.brand, 0) + 1
+        group = groups.setdefault(
+            config.label,
+            {
+                "label": config.label,
+                "brand": config.brand,
+                "model": config.model,
+                "storage_gb": config.storage_gb,
+                "all_prices": [],
+                "by_city": {},
+                "sample_url": "",
+                "photo": "",
+            },
+        )
+        price = float(row.get("price") or 0)
+        city = str(row.get("city") or "").strip()
+        city_norm = _norm_city(city)
+        photo = group["photo"]
+        if not photo:
+            photos = _listing_photos(row)
+            photo = photos[0] if photos else ""
+            group["photo"] = photo
+        if not group["sample_url"] and row.get("url"):
+            group["sample_url"] = _safe_avito_url(row.get("url"))
+        if price <= 0:
+            continue
+        group["all_prices"].append(price)
+        if not city_norm:
+            continue
+        entry = group["by_city"].setdefault(city_norm, {"name": city, "prices": [], "photo": ""})
+        entry["prices"].append(price)
+        if not entry["photo"] and photo:
+            entry["photo"] = photo
+
+    items = []
+    for group in groups.values():
+        if not group["all_prices"]:
+            continue
+        # Города с одинаковой нормализованной записью объединяем.
+        cities = {key: value for key, value in group["by_city"].items() if value["prices"]}
+        model_key = _match_norm(group["model"]).strip()
+        items.append(
+            {
+                "label": group["label"],
+                "brand": group["brand"],
+                "model": group["model"],
+                "storage_gb": group["storage_gb"],
+                "all_prices": group["all_prices"],
+                "by_city": cities,
+                "cities_total": len(cities),
+                "sample_url": group["sample_url"],
+                "photo": group["photo"],
+                "model3d": CATALOG_3D.get(model_key, ""),
+            }
+        )
+    items.sort(key=lambda item: (-len(item["all_prices"]), item["label"]))
+    data = {
+        "total_listings": len(rows),
+        "brands": [{"name": name, "count": count} for name, count in sorted(brands.items(), key=lambda kv: -kv[1])],
+        "models": items,
+    }
+    with _CATALOG_LOCK:
+        _CATALOG_CACHE["key"] = cache_key
+        _CATALOG_CACHE["data"] = data
+    return data
+
+
+def _build_catalog(params: dict) -> dict:
+    brand_filter = str((params.get("brand") or [""])[0] or "").strip().lower()
+    text_filter = _match_norm(str((params.get("q") or [""])[0] or "")).strip()
+    city_raw = str((params.get("city") or [""])[0] or "").strip()[:80]
+    city_norm = _norm_city(city_raw) if city_raw else ""
+    try:
+        limit = max(1, min(2000, int((params.get("limit") or ["800"])[0])))
+    except (TypeError, ValueError):
+        limit = 800
+    base = _catalog_base()
+    models = []
+    matched_city_name = ""
+    for item in base["models"]:
+        if brand_filter and item["brand"].lower() != brand_filter:
+            continue
+        if text_filter and text_filter not in _match_norm(item["label"]):
+            continue
+        if city_norm:
+            entry = item["by_city"].get(city_norm)
+            if not entry:
+                continue
+            stats = _price_stats(entry["prices"])
+            if not stats:
+                continue
+            count, min_price, median_price = stats
+            cities_count = 1
+            photo = entry["photo"] or item["photo"]
+            matched_city_name = matched_city_name or entry["name"]
+        else:
+            stats = _price_stats(item["all_prices"])
+            if not stats:
+                continue
+            count, min_price, median_price = stats
+            cities_count = item["cities_total"]
+            photo = item["photo"]
+        models.append(
+            {
+                "label": item["label"],
+                "brand": item["brand"],
+                "model": item["model"],
+                "storage_gb": item["storage_gb"],
+                "count": count,
+                "min_price": min_price,
+                "median_price": median_price,
+                "cities": cities_count,
+                "sample_url": item["sample_url"],
+                "photo": photo,
+                "model3d": item["model3d"],
+            }
+        )
+    models.sort(key=lambda entry: (-entry["count"], entry["label"]))
+    return {
+        "total_listings": base["total_listings"],
+        "brands": base["brands"],
+        "city": matched_city_name,
+        "models": models[:limit],
+        "models_total": len(models),
+    }
+
+
+def _exchange_cities(rows: list) -> list[str]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        name = str(row.get("city") or "").strip()
+        if name and len(name) <= 60:
+            counts[name] = counts.get(name, 0) + 1
+    return [name for name, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:400]]
+
+
+_DELIVERY_AVITO_RE = re.compile(r"авито[\s-]*доставк|доставка\s+авито|через\s+авито")
+_DELIVERY_SHIP_RE = re.compile(r"доставк|отправл|отправлю|сдэк|сдек|boxberry|\bdpd\b|курьер|почт[аоу]|почтой")
+_DELIVERY_PICKUP_RE = re.compile(r"самовывоз|встреч|лично|осмотр|показ\b")
+
+
+def _delivery_info(listing) -> dict:
+    """Определяет по описанию, возможна ли доставка / Авито Доставка / самовывоз."""
+    text = f"{listing.title} {listing.description}".lower().replace("ё", "е")
+    avito = bool(_DELIVERY_AVITO_RE.search(text))
+    ship = bool(_DELIVERY_SHIP_RE.search(text))
+    pickup = bool(_DELIVERY_PICKUP_RE.search(text))
+    if avito:
+        label = "Авито Доставка"
+    elif ship:
+        label = "Доставка"
+    else:
+        label = ""
+    if pickup:
+        label = f"{label} · самовывоз" if label else "Самовывоз / встреча"
+    return {"available": bool(avito or ship), "avito": avito, "ship": ship, "pickup": pickup, "label": label or "Не указана"}
+
+
+def _price_drop_info(listing) -> tuple[int | None, int | None]:
+    """Если в истории сбора была цена выше текущей — возвращает (было, снижение)."""
+    extra = listing.extra if isinstance(listing.extra, dict) else {}
+    try:
+        before = int(float(extra.get("price_before") or 0))
+    except (TypeError, ValueError):
+        before = 0
+    price = int(listing.price or 0)
+    if before > price > 0:
+        return before, before - price
+    return None, None
+
+
+def _short_deal(deal) -> dict:
+    """Компактное представление лота для сравнения и топа возможностей."""
+    listing = deal.listing
+    extra = listing.extra if isinstance(listing.extra, dict) else {}
+    photos = _listing_photos(extra)
+    market = round(deal.adjusted_market or deal.market_base or 0) or None
+    costs = round(deal.costs or 0)
+    price_before, price_drop = _price_drop_info(listing)
+    return {
+        "id": str(listing.id),
+        "config": deal.config.label if deal.config else listing.title,
+        "title": listing.title,
+        "price": int(listing.price or 0),
+        "price_before": price_before,
+        "price_drop": price_drop,
+        "market": market,
+        "market_base": round(deal.market_base or 0) or None,
+        "profit": round(deal.profit) if deal.profit is not None else None,
+        "roi": round(float(deal.roi), 4) if deal.roi is not None else None,
+        "invested": int(listing.price or 0) + costs,
+        "tier": deal.tier,
+        "score": round(deal.score or 0),
+        "risk_level": deal.risk_level,
+        "skip_reason": str(deal.skip_reason or ""),
+        "condition": str(extra.get("condition") or "Б/у"),
+        "seller_rating": listing.seller_rating,
+        "seller_reviews": listing.seller_reviews,
+        "city": listing.city,
+        "delivery": _delivery_info(listing),
+        "battery_pct": deal.flags.battery_pct,
+        "has_box": bool(deal.flags.has_box),
+        "is_esim_only": bool(deal.flags.is_esim_only),
+        "is_refurb": bool(deal.flags.is_refurb),
+        "savings_pct": round((1 - listing.price / market) * 100) if market and listing.price else None,
+        "photo": photos[0] if photos else "",
+        "photos": len(photos),
+        "url": listing.url,
+        "description": (listing.description or "")[:220],
+    }
+
+
+def _deal_payload(deal) -> dict:
+    data = deal.to_dict()
+    photos = _listing_photos(deal.listing.extra)
+    if photos and isinstance(data.get("listing"), dict):
+        data["listing"]["photo"] = photos[0]
+        data["listing"]["photos"] = photos
+    data["delivery"] = _delivery_info(deal.listing)
+    price_before, price_drop = _price_drop_info(deal.listing)
+    data["price_before"] = price_before
+    data["price_drop"] = price_drop
+    return data
+
+
+def _quality_deal(deal) -> bool:
+    """Годный для сравнения/топа лот: распознанная модель, не аксессуар, не запчасть, не реплика, не «под ремонт»."""
+    if deal.config is None:
+        return False
+    if (
+        deal.flags.is_accessory
+        or deal.flags.is_parts
+        or deal.flags.is_fake
+        or deal.flags.exchange_only
+        or deal.flags.is_sold
+        or deal.flags.price_bait
+    ):
+        return False
+    extra = deal.listing.extra if isinstance(deal.listing.extra, dict) else {}
+    condition = str(extra.get("condition") or "").lower().replace("ё", "е")
+    if any(word in condition for word in ("на запчаст", "не работает", "после ремонта", "плохое")):
+        return False
+    if "требует" in condition and "ремонт" in condition:
+        return False
+    return int(deal.listing.price or 0) >= 3000
+
+
+def _deal_matches(deal, tokens: list[str]) -> bool:
+    if not tokens:
+        return True
+    listing = deal.listing
+    if deal.config is not None:
+        # Для распознанных моделей ищем по модели и заголовку, а не по описанию:
+        # иначе запрос «Galaxy S26» находит S24, у которого в описании «обмен на S26».
+        haystack = f"{deal.config.label} {listing.title}".lower().replace("ё", "е")
+    else:
+        haystack = " ".join([listing.title, listing.description, listing.city]).lower().replace("ё", "е")
+    return all(token in haystack for token in tokens)
+
+
+def _bounded(value: object, default: float, minimum: float, maximum: float) -> float:
+    if value is None:
+        return default
+    result = float(value)
+    if result < minimum or result > maximum:
+        raise ValueError(f"Настройка вне диапазона {minimum}–{maximum}")
+    return result
+
+
+def _parse_settings(raw: object) -> Settings:
+    if not isinstance(raw, dict):
+        return Settings()
+    return Settings(
+        min_roi=_bounded(raw.get("min_roi"), 0.12, 0.0, 2.0),
+        min_profit=_bounded(raw.get("min_profit"), 5000.0, 0.0, 1_000_000.0),
+        min_samples=int(_bounded(raw.get("min_samples"), 4, 1, 100)),
+    )
+
+
+def _load_sample_rows() -> list[dict]:
+    data = json.loads(SAMPLE_FILE.read_text(encoding="utf-8"))
+    return data["listings"] if isinstance(data, dict) else data
+
+
+def _load_live_doc() -> dict:
+    try:
+        doc = json.loads(LIVE_FILE.read_text(encoding="utf-8"))
+        if isinstance(doc, dict) and isinstance(doc.get("listings"), list):
+            return doc
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {"meta": {}, "listings": []}
+
+
+def _load_live_rows() -> list[dict]:
+    return [row for row in _load_live_doc().get("listings", []) if isinstance(row, dict)]
+
+
+_DEALS_LOCK = threading.Lock()
+_DEALS_CACHE: dict = {"key": None, "deals": None}
+
+
+def _live_deals() -> list:
+    """Разбор всей живой базы с кэшем по mtime/размеру файла: поиск, сравнение и топ не пересчитывают базу заново."""
+    try:
+        stat = LIVE_FILE.stat()
+        cache_key = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return []
+    with _DEALS_LOCK:
+        if _DEALS_CACHE["key"] == cache_key and _DEALS_CACHE["deals"] is not None:
+            return _DEALS_CACHE["deals"]
+    rows = _load_live_rows()
+    deals = analyze_listings([Listing.from_dict(row) for row in rows], Settings()) if rows else []
+    with _DEALS_LOCK:
+        _DEALS_CACHE["key"] = cache_key
+        _DEALS_CACHE["deals"] = deals
+    return deals
+
+
+def _safe_avito_url(value: object) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not (host == "avito.ru" or host.endswith(".avito.ru")):
+        return ""
+    return f"https://{parsed.netloc}{parsed.path}"
+
+
+def _safe_avito_image(value: object) -> str:
+    """Разрешаем только https-картинки с CDN Авито (*.img.avito.st)."""
+    raw = str(value or "").strip()
+    if not raw or len(raw) > 700:
+        return ""
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not (host == "img.avito.st" or host.endswith(".img.avito.st")):
+        return ""
+    return raw
+
+
+def _listing_photos(row: object, limit: int = 4) -> list[str]:
+    if not isinstance(row, dict):
+        return []
+    result: list[str] = []
+    source = row.get("photos")
+    candidates = list(source) if isinstance(source, list) else []
+    candidates.append(row.get("photo"))
+    for value in candidates:
+        url = _safe_avito_image(value)
+        if url and url not in result:
+            result.append(url)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _load_json_file(path: Path, default):
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def _save_json_file(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+_CITY_SLUGS = {
+    "moskva": "Москва", "sankt-peterburg": "Санкт-Петербург", "spb": "Санкт-Петербург",
+    "ekaterinburg": "Екатеринбург", "novosibirsk": "Новосибирск", "kazan": "Казань",
+    "nizhniy_novgorod": "Нижний Новгород", "chelyabinsk": "Челябинск", "samara": "Самара",
+    "omsk": "Омск", "rostov-na-donu": "Ростов-на-Дону", "ufa": "Уфа",
+    "krasnoyarsk": "Красноярск", "voronezh": "Воронеж", "perm": "Пермь",
+    "volgograd": "Волгоград", "krasnodar": "Краснодар", "saratov": "Саратов",
+    "tyumen": "Тюмень", "tolyatti": "Тольятти", "izhevsk": "Ижевск", "barnaul": "Барнаул",
+    "irkutsk": "Иркутск", "khabarovsk": "Хабаровск", "vladivostok": "Владивосток",
+    "yaroslavl": "Ярославль", "makhachkala": "Махачкала", "tomsk": "Томск",
+    "orenburg": "Оренбург", "kemerovo": "Кемерово", "novokuznetsk": "Новокузнецк",
+    "ryazan": "Рязань", "astrakhan": "Астрахань", "penza": "Пенза", "lipetsk": "Липецк",
+    "kirov": "Киров", "cheboksary": "Чебоксары", "kaliningrad": "Калининград",
+    "tula": "Тула", "kursk": "Курск", "sochi": "Сочи", "stavropol": "Ставрополь",
+    "ulyanovsk": "Ульяновск", "tver": "Тверь", "bryansk": "Брянск", "ivanovo": "Иваново",
+    "belgorod": "Белгород", "surgut": "Сургут", "vladimir": "Владимир",
+    "nizhniy_tagil": "Нижний Тагил", "himki": "Химки", "mytischi": "Мытищи",
+    "balashikha": "Балашиха", "podolsk": "Подольск", "korolyov": "Королёв",
+    "lyubertsy": "Люберцы", "krasnogorsk": "Красногорск", "dmitrov": "Дмитров",
+    "odintsovo": "Одинцово", "khimki": "Химки", "peterburg": "Санкт-Петербург",
+    "petrozavodsk": "Петрозаводск", "taganrog": "Таганрог", "shakhty": "Шахты",
+    "volgorechensk": "Волгореченск", "novorossiysk": "Новороссийск",
+    "simferopol": "Симферополь", "sevastopol": "Севастополь", "pyatigorsk": "Пятигорск",
+    "kamen-na-obi": "Камень-на-Оби", "novocherkassk": "Новочеркасск", "ulan-ude": "Улан-Удэ",
+    "kirovo-chepetsk": "Кирово-Чепецк", "biysk": "Бийск", "pskov": "Псков",
+    "nizhnevartovsk": "Нижневартовск", "staryy-oskol": "Старый Оскол", "murmansk": "Мурманск",
+    "kirovskaya_oblast_kirov": "Киров", "nizhnekamsk": "Нижнекамск", "engels": "Энгельс",
+    "sharya": "Шарья", "novomoskovsk": "Новомосковск", "dzerzhinsk": "Дзержинск",
+    "orsk": "Орск", "angarsk": "Ангарск", "sterlitamak": "Стерлитамак",
+    "yoshkar-ola": "Йошкар-Ола", "rybinsk": "Рыбинск", "komarovo": "Комарово",
+    "armavir": "Армавир", "podolsk": "Подольск", "abakan": "Абакан",
+    "norilsk": "Норильск", "syktyvkar": "Сыктывкар", "noyabrsk": "Ноябрьск",
+    "novyy-urengoy": "Новый Уренгой", "salavat": "Салават", "volzhskiy": "Волжский",
+    "zlatoust": "Златоуст", "mytischi": "Мытищи", "pushkino": "Пушкино",
+    "schelkovo": "Щёлково", "elektrostal": "Электросталь", "zhukovskiy": "Жуковский",
+    "domodedovo": "Домодедово", "krasnogorsk": "Красногорск", "noginsk": "Ногинск",
+    "orekhovo-zuevo": "Орехово-Зуево", "serpukhov": "Серпухов", "kolomna": "Коломна",
+    "ramenskoye": "Раменское", "voskresensk": "Воскресенск", "leninskiy": "Ленинский",
+    "kotelniki": "Котельники", "reutov": "Реутов", "dolgoprudnyy": "Долгопрудный",
+    "lobnya": "Лобня", "vidnoye": "Видное", "chekhov": "Чехов", "smolensk": "Смоленск",
+    "kudrovo": "Кудрово", "magnitogorsk": "Магнитогорск", "novyy-urengoy": "Новый Уренгой",
+    "kostroma": "Кострома", "balashiha": "Балашиха", "cherepovets": "Череповец",
+    "habarovsk": "Хабаровск", "chita": "Чита", "yakutsk": "Якутск", "vologda": "Вологда",
+    "kursk": "Курск", "orenburg": "Оренбург", "tambov": "Тамбов", "saransk": "Саранск",
+    "yoshkar_ola": "Йошкар-Ола", "stavropol": "Ставрополь", "nalchik": "Нальчик",
+    "vladikavkaz": "Владикавказ", "groznyy": "Грозный", "murmansk": "Мурманск",
+    "arkhangelsk": "Архангельск", "petrozavodsk": "Петрозаводск", "pskov": "Псков",
+    "velikiy-novgorod": "Великий Новгород", "kaluga": "Калуга", "ryazan": "Рязань",
+    "tula": "Тула", "orel": "Орёл", "lipetsk": "Липецк", "voronezh": "Воронеж",
+    "belgorod": "Белгород", "bryansk": "Брянск", "kursk": "Курск", "tambov": "Тамбов",
+}
+
+
+def _city_from_url(url: str) -> str:
+    if not url:
+        return ""
+    try:
+        segments = [part for part in urlparse(url).path.split("/") if part]
+    except ValueError:
+        return ""
+    slug = segments[0].lower() if segments else ""
+    if not slug or slug in ("all", "rossiya"):
+        return ""
+    key = slug.replace("_", "-")
+    if key in _CITY_SLUGS:
+        return _CITY_SLUGS[key]
+    if slug in _CITY_SLUGS:
+        return _CITY_SLUGS[slug]
+    return " ".join(part.capitalize() for part in re.split(r"[_-]+", slug) if part)
+
+
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _load_settings() -> dict:
+    raw = _load_json_file(SETTINGS_FILE, {})
+    settings = dict(DEFAULT_SETTINGS)
+    if isinstance(raw, dict):
+        for key in settings:
+            if key in raw and raw[key] is not None:
+                settings[key] = raw[key]
+    try:
+        settings["price_30"] = max(1, int(settings.get("price_30") or 149))
+        settings["price_90"] = max(1, int(settings.get("price_90") or 399))
+    except (TypeError, ValueError):
+        settings["price_30"], settings["price_90"] = 149, 399
+    for key in ("contact_telegram", "contact_whatsapp", "contact_vk", "card_number", "card_holder"):
+        settings[key] = str(settings.get(key) or "").strip()
+    settings["contact_telegram"] = settings["contact_telegram"].lstrip("@")
+    return settings
+
+
+def _public_config() -> dict:
+    settings = _load_settings()
+    return {
+        "contact_telegram": settings["contact_telegram"],
+        "contact_whatsapp": settings["contact_whatsapp"],
+        "contact_vk": settings["contact_vk"],
+        "card_number": settings["card_number"],
+        "card_holder": settings["card_holder"],
+        "price_30": settings["price_30"],
+        "price_90": settings["price_90"],
+    }
+
+
+def _load_codes() -> dict:
+    raw = _load_json_file(CODES_FILE, {})
+    if isinstance(raw, dict) and isinstance(raw.get("codes"), dict):
+        return raw["codes"]
+    return {}
+
+
+def _save_codes(codes: dict) -> None:
+    _save_json_file(CODES_FILE, {"codes": codes})
+
+
+def _generate_code(existing: dict) -> str:
+    while True:
+        code = "FS-" + "".join(secrets.choice(_CODE_ALPHABET) for _ in range(4)) + "-" + "".join(
+            secrets.choice(_CODE_ALPHABET) for _ in range(4)
+        )
+        if code not in existing:
+            return code
+
+
+def _parse_iso(value: object) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+    except ValueError:
+        return None
+
+
+def _code_status(entry: dict) -> str:
+    if entry.get("revoked"):
+        return "revoked"
+    if entry.get("used_by"):
+        return "used"
+    expires = _parse_iso(entry.get("expires_at"))
+    if expires and expires <= datetime.now(timezone.utc):
+        return "expired"
+    return "active"
+
+
+def _fmt_money(value: float | None) -> str:
+    if value is None:
+        return "—"
+    amount = int(round(float(value)))
+    sign = "−" if amount < 0 else ""
+    return f"{sign}{abs(amount):,}".replace(",", " ") + " ₽"
+
+
+def _format_alert(deal, kind: str) -> str:
+    listing = deal.listing
+    name = deal.config.label if deal.config else listing.title
+    market = deal.adjusted_market or deal.market_base or 0
+    discount = (1 - listing.price / market) * 100 if market else 0
+    header = "🔥 НЕ УПУСТИТЕ — новый лот ниже рынка" if kind == "HOT" else "⚠️ НОВЫЙ ЛОТ — проверь вручную"
+    price_before, _price_drop = _price_drop_info(listing)
+    lines = [
+        header,
+        "",
+        name,
+        f"Цена: {_fmt_money(listing.price)}" + (f" (было {_fmt_money(price_before)})" if price_before else ""),
+        f"Рынок: {_fmt_money(market)}" + (f" (−{discount:.0f}%)" if discount > 0 else ""),
+        f"Маржа после расходов: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))} · ROI {(deal.roi or 0) * 100:.1f}%".replace(".", ","),
+    ]
+    if deal.reasons:
+        lines.append("")
+        lines.append("Плюсы: " + "; ".join(deal.reasons[:4]))
+    if deal.warnings:
+        lines.append("Риски: " + "; ".join(deal.warnings[:4]))
+    if listing.url:
+        lines.append("")
+        lines.append(f"Открыть на Авито: {listing.url}")
+    lines.append("")
+    lines.append("Проверяй телефон и продавца лично. Это ориентир, а не гарантия прибыли.")
+    return "\n".join(lines)[:3900]
+
+
+def _send_telegram(text: str, url: str = "") -> tuple[bool, str]:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return False, "not_configured"
+    payload: dict = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": text,
+        "disable_web_page_preview": False,
+    }
+    if url:
+        payload["reply_markup"] = {
+            "inline_keyboard": [[{"text": "Открыть на Авито", "url": url}]]
+        }
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=6) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        if data.get("ok"):
+            return True, "ok"
+        return False, str(data.get("description") or "telegram error")[:200]
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return False, str(exc)[:200]
+
+
+class AppHandler(BaseHTTPRequestHandler):
+    server_version = "FlipScope/0.2"
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        print(f"[{self.log_date_time_string()}] {fmt % args}")
+
+    # --- helpers -------------------------------------------------------------
+    def _cookie_client(self) -> tuple[str, bool]:
+        raw = self.headers.get("Cookie", "")
+        jar = SimpleCookie()
+        try:
+            jar.load(raw)
+        except Exception:
+            jar = SimpleCookie()
+        morsel = jar.get(COOKIE_NAME)
+        if morsel is not None and re.fullmatch(r"[a-f0-9]{32}", morsel.value or ""):
+            return morsel.value, False
+        return uuid.uuid4().hex, True
+
+    def _session_token(self) -> str:
+        header_token = (self.headers.get("X-FS-Session") or "").strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{20,128}", header_token):
+            return header_token
+        jar = SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie", ""))
+        except Exception:
+            return ""
+        morsel = jar.get(SESSION_COOKIE)
+        value = (morsel.value or "").strip() if morsel is not None else ""
+        if re.fullmatch(r"[A-Za-z0-9_-]{20,128}", value):
+            return value
+        return ""
+
+    def _session_cookie(self, token: str, max_age: int = SESSION_MAX_AGE) -> str:
+        secure = "; Secure" if PUBLIC_BASE_URL.lower().startswith("https://") else ""
+        return f"{SESSION_COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}"
+
+    def _clear_session_cookie(self) -> str:
+        secure = "; Secure" if PUBLIC_BASE_URL.lower().startswith("https://") else ""
+        return f"{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure}"
+
+    def _account_context(self) -> tuple[str | None, str]:
+        token = self._session_token()
+        if not token:
+            return None, ""
+        return ACCOUNTS.resolve(token), token
+
+    def _usage_for(self, client_id: str, account_id: str | None = None) -> dict:
+        return _apply_account(USAGE.snapshot(client_id), ACCOUNTS.snapshot(account_id) if account_id else None)
+
+    def _cors_origin(self) -> str | None:
+        origin = self.headers.get("Origin") or ""
+        if not origin:
+            return None
+        try:
+            host = (urlparse(origin).hostname or "").lower()
+        except ValueError:
+            return None
+        if host == "avito.ru" or host.endswith(".avito.ru"):
+            return origin
+        if host in ("127.0.0.1", "localhost"):
+            return origin
+        return None
+
+    def _cors_allowed(self) -> bool:
+        origin = self.headers.get("Origin")
+        return not origin or bool(self._cors_origin())
+
+    def _admin_token(self) -> str | None:
+        jar = SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie", ""))
+        except Exception:
+            return None
+        morsel = jar.get(ADMIN_COOKIE)
+        if morsel is None or not morsel.value:
+            return None
+        with ADMIN_LOCK:
+            expires = ADMIN_TOKENS.get(morsel.value)
+            if expires and expires > time.time():
+                return morsel.value
+            ADMIN_TOKENS.pop(morsel.value, None)
+        return None
+
+    def _is_admin(self) -> bool:
+        return self._admin_token() is not None
+
+    def _admin_cookie(self, token: str, max_age: int = ADMIN_TOKEN_TTL) -> str:
+        secure = "; Secure" if PUBLIC_BASE_URL.lower().startswith("https://") else ""
+        return f"{ADMIN_COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}"
+
+    def _send_json(
+        self,
+        value: object,
+        status: int = 200,
+        set_client: str | None = None,
+        cors: bool = False,
+        cookies: list[str] | None = None,
+    ) -> None:
+        payload = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        use_gzip = len(payload) >= 1024 and "gzip" in self.headers.get("Accept-Encoding", "").lower()
+        if use_gzip:
+            payload = gzip.compress(payload, compresslevel=6)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self._send_security_headers()
+        self.send_header("Cache-Control", "no-store")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        if cors:
+            origin = self._cors_origin()
+            if origin:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+        if set_client:
+            secure = "; Secure" if PUBLIC_BASE_URL.lower().startswith("https://") else ""
+            self.send_header(
+                "Set-Cookie",
+                f"{COOKIE_NAME}={set_client}; Path=/; Max-Age={COOKIE_MAX_AGE}; SameSite=Lax; HttpOnly{secure}",
+            )
+        for cookie in cookies or []:
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+        self.send_header("Content-Security-Policy", CSP_HEADER)
+        if PUBLIC_BASE_URL.lower().startswith("https://"):
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+    def _read_json(self) -> tuple[dict | None, str | None]:
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None, "Некорректный Content-Length"
+        if size <= 0:
+            return None, "Пустой запрос"
+        if size > MAX_BODY:
+            return None, "Слишком большой запрос (максимум 2 МБ)"
+        try:
+            payload = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None, "Некорректный JSON"
+        if not isinstance(payload, dict):
+            return None, "Ожидался JSON-объект"
+        return payload, None
+
+    # --- OPTIONS (CORS для сбора из Chrome на avito.ru) ----------------------
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        if urlparse(self.path).path != "/api/ingest-avito":
+            self._send_json({"error": "Not found"}, 404)
+            return
+        if not self._cors_allowed():
+            self._send_json({"error": "Origin not allowed"}, 403)
+            return
+        origin = self._cors_origin()
+        self.send_response(204)
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
+
+    # --- GET ------------------------------------------------------------------
+    def do_GET(self) -> None:  # noqa: N802
+        path = unquote(urlparse(self.path).path)
+
+        if path == "/api/health":
+            self._send_json({"ok": True, "service": "FlipScope", "free_limit": FREE_LIMIT})
+            return
+
+        if path == "/api/usage":
+            client_id, is_new = self._cookie_client()
+            account_id, _ = self._account_context()
+            live_doc = _load_live_doc()
+            alerts = _load_json_file(ALERTS_FILE, [])
+            self._send_json(
+                {
+                    "usage": self._usage_for(client_id, account_id),
+                    "promo_enabled": True,
+                    "source": "demo/manual/avito",
+                    "sources": {
+                        "demo": len(_load_sample_rows()),
+                        "avito": len(live_doc.get("listings", [])),
+                    },
+                    "avito_meta": live_doc.get("meta", {}),
+                    "alerts_count": len(alerts) if isinstance(alerts, list) else 0,
+                    "telegram_configured": bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID),
+                },
+                set_client=client_id if is_new else None,
+            )
+            return
+
+        if path == "/api/sample":
+            try:
+                self._send_json(json.loads(SAMPLE_FILE.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": f"Не удалось загрузить демо-данные: {exc}"}, 500)
+            return
+
+        if path == "/api/alerts":
+            alerts = _load_json_file(ALERTS_FILE, [])
+            self._send_json(
+                {
+                    "alerts": alerts[:50] if isinstance(alerts, list) else [],
+                    "alert_tiers": sorted(ALERT_TIERS),
+                    "telegram_configured": bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID),
+                }
+            )
+            return
+
+        if path == "/api/config":
+            self._send_json(_public_config())
+            return
+
+        if path == "/api/cities":
+            rows = [row for row in _load_live_rows() if isinstance(row, dict)]
+            cities = _exchange_cities(rows)
+            total = len({str(row.get("city") or "").strip() for row in rows if str(row.get("city") or "").strip()})
+            self._send_json({"cities": cities, "total": total})
+            return
+
+        if path == "/api/catalog":
+            self._send_json(_build_catalog(parse_qs(urlparse(self.path).query)))
+            return
+
+        if path == "/api/opportunities":
+            self._handle_opportunities(parse_qs(urlparse(self.path).query))
+            return
+
+        if path == "/api/admin/overview":
+            if not self._is_admin():
+                self._send_json({"error": "Требуется вход владельца"}, 401)
+                return
+            codes = _load_codes()
+            items = []
+            for code, entry in codes.items():
+                if not isinstance(entry, dict):
+                    continue
+                items.append(
+                    {
+                        "code": code,
+                        "days": entry.get("days"),
+                        "price": entry.get("price"),
+                        "buyer": entry.get("buyer", ""),
+                        "note": entry.get("note", ""),
+                        "created_at": entry.get("created_at"),
+                        "expires_at": entry.get("expires_at"),
+                        "used_at": entry.get("used_at"),
+                        "login": entry.get("used_login") or "",
+                        "bound": bool(entry.get("used_by_account")),
+                        "revoke_reason": entry.get("revoke_reason") or "",
+                        "status": _code_status(entry),
+                    }
+                )
+            items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+            stats = USAGE.stats()
+            account_stats = ACCOUNTS.stats()
+            stats["active_subscriptions"] = int(stats.get("active_subscriptions", 0)) + int(account_stats.get("active_subscriptions", 0))
+            stats["accounts"] = account_stats.get("accounts", 0)
+            stats["codes_active"] = sum(1 for item in items if item["status"] == "active")
+            stats["codes_used"] = sum(1 for item in items if item["status"] == "used")
+            self._send_json(
+                {
+                    "settings": _load_settings(),
+                    "codes": items[:200],
+                    "stats": stats,
+                    "admin_configured": True,
+                }
+            )
+            return
+
+        # Статика. Всё, что не /api, отдаём из web/.
+        if path.startswith("/api/"):
+            self._send_json({"error": "Not found"}, 404)
+            return
+
+        if path in ("/admin", "/admin/"):
+            relative = "admin.html"
+        else:
+            relative = "index.html" if path in ("", "/") else path.lstrip("/")
+        target = (WEB_ROOT / relative).resolve()
+        try:
+            target.relative_to(WEB_ROOT.resolve())
+        except ValueError:
+            self._send_json({"error": "Not found"}, 404)
+            return
+        if not target.is_file():
+            self._send_json({"error": "Not found"}, 404)
+            return
+
+        if target.suffix == ".webmanifest":
+            content_type = "application/manifest+json"
+        else:
+            content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if content_type.startswith("text/") or content_type in (
+            "application/javascript",
+            "application/json",
+            "image/svg+xml",
+            "application/manifest+json",
+        ):
+            content_type += "; charset=utf-8"
+        payload = target.read_bytes()
+        etag = '"' + hashlib.md5(payload).hexdigest()[:16] + '"'
+        cache_control = "public, max-age=86400" if relative.startswith("assets/") else "no-cache"
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self._send_security_headers()
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_control)
+            self.end_headers()
+            return
+        compressible = content_type.startswith(("text/", "image/svg+xml", "application/javascript", "application/json", "application/manifest+json"))
+        use_gzip = compressible and len(payload) >= 1024 and "gzip" in self.headers.get("Accept-Encoding", "").lower()
+        if use_gzip:
+            payload = gzip.compress(payload, compresslevel=6)
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self._send_security_headers()
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache_control)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    # --- POST -----------------------------------------------------------------
+    def do_POST(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+
+        if path == "/api/activate":
+            self._handle_activate()
+            return
+        if path == "/api/login":
+            self._handle_login()
+            return
+        if path == "/api/logout":
+            self._handle_logout()
+            return
+        if path == "/api/admin/login":
+            self._handle_admin_login()
+            return
+        if path == "/api/admin/logout":
+            self._handle_admin_logout()
+            return
+        if path == "/api/admin/codes":
+            self._handle_admin_create_code()
+            return
+        if path == "/api/admin/codes/revoke":
+            self._handle_admin_revoke_code()
+            return
+        if path == "/api/admin/settings":
+            self._handle_admin_settings()
+            return
+        if path == "/api/ingest-avito":
+            self._handle_ingest()
+            return
+        if path == "/api/exchange":
+            self._handle_exchange()
+            return
+        if path == "/api/compare":
+            self._handle_compare()
+            return
+        if path != "/api/search":
+            self._send_json({"error": "Not found"}, 404)
+            return
+
+        ip = self.client_address[0] if self.client_address else "?"
+        if not _rate_ok(f"search:{ip}", 60, 60):
+            self._send_json({"error": "Слишком много запросов. Подожди минуту."}, 429)
+            return
+        client_id, is_new = self._cookie_client()
+        set_cookie = client_id if is_new else None
+        account_id, _ = self._account_context()
+        account_snapshot = ACCOUNTS.snapshot(account_id) if account_id else None
+        account_active = bool(account_snapshot and account_snapshot.get("subscribed"))
+        usage = self._usage_for(client_id, account_id)
+        if not usage["subscribed"] and usage["remaining"] <= 0:
+            revoked = bool(usage.get("revoked"))
+            reason = str(usage.get("revoked_reason") or "").strip()
+            message = (
+                f"Подписка отозвана владельцем{': ' + reason if reason else ''}. Доступ остановлен — напиши владельцу, если это ошибка."
+                if revoked
+                else "Бесплатные поиски закончились. Оформи подписку, чтобы продолжить."
+            )
+            self._send_json(
+                {
+                    "error": "subscription_revoked" if revoked else "free_limit_reached",
+                    "message": message,
+                    "usage": usage,
+                },
+                status=402,
+                set_client=set_cookie,
+            )
+            return
+
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400, set_client=set_cookie)
+            return
+
+        source = payload.get("source") if payload.get("source") in ("demo", "own", "avito") else "demo"
+        try:
+            if source == "own":
+                rows = payload.get("listings")
+                if not isinstance(rows, list) or not rows:
+                    self._send_json(
+                        {"error": "Своя выборка пуста. Добавь объявления или переключись на демо-базу."},
+                        400,
+                        set_client=set_cookie,
+                    )
+                    return
+                if len(rows) > 2000:
+                    self._send_json({"error": "Можно анализировать до 2000 объявлений"}, 413, set_client=set_cookie)
+                    return
+            elif source == "avito":
+                rows = _load_live_rows()
+                if not rows:
+                    self._send_json(
+                        {"error": "Живая выборка Авито пока пуста. Соберите объявления из Chrome."},
+                        400,
+                        set_client=set_cookie,
+                    )
+                    return
+            else:
+                rows = _load_sample_rows()
+
+            settings = _parse_settings(payload.get("settings"))
+            if source == "avito" and settings == Settings():
+                deals = _live_deals()
+            else:
+                listings = [Listing.from_dict(row) for row in rows]
+                deals = analyze_listings(listings, settings)
+        except (KeyError, TypeError, ValueError) as exc:
+            self._send_json(
+                {"error": f"Проверь формат объявлений: {exc}"},
+                400,
+                set_client=set_cookie,
+            )
+            return
+
+        query = str(payload.get("query") or "").strip()[:120]
+        city_raw = str(payload.get("city") or "").strip()[:80]
+        city_norm = _norm_city(city_raw) if city_raw else ""
+        tokens = _normalize_query(query)
+        matched = [
+            deal
+            for deal in deals
+            if _deal_matches(deal, tokens)
+            and not deal.flags.is_accessory
+            and not deal.flags.exchange_only
+            and not deal.flags.is_sold
+            and not deal.flags.price_bait
+            and not (deal.config is None and int(deal.listing.price or 0) < 3000)
+        ]
+        if city_norm:
+            matched = [deal for deal in matched if _norm_city(deal.listing.city) == city_norm]
+
+        # Поиск без единого совпадения не списывает бесплатный лимит.
+        if matched:
+            if account_active:
+                allowed, updated = True, self._usage_for(client_id, account_id)
+            else:
+                allowed, updated = USAGE.record_search(client_id)
+                updated = _apply_account(updated, account_snapshot)
+            if not allowed:
+                self._send_json(
+                    {"error": "free_limit_reached", "usage": updated},
+                    status=402,
+                    set_client=set_cookie,
+                )
+                return
+        else:
+            updated = self._usage_for(client_id, account_id)
+
+        visible = [deal for deal in matched if deal.tier != "SKIP"]
+        tier_counts: dict[str, int] = {}
+        for deal in matched:
+            tier_counts[deal.tier] = tier_counts.get(deal.tier, 0) + 1
+        self._send_json(
+            {
+                "query": query,
+                "source": source,
+                "city": city_raw,
+                "matched": len(matched),
+                "visible": len(visible),
+                "deals": [_deal_payload(deal) for deal in matched],
+                "tier_counts": tier_counts,
+                "usage": updated,
+                "settings": {
+                    "min_roi": settings.min_roi,
+                    "min_profit": settings.min_profit,
+                    "min_samples": settings.min_samples,
+                },
+            },
+            set_client=set_cookie,
+        )
+
+    # --- Инструменты по подписке: сравнение вариантов и топ возможностей ------
+    def _subscription_gate(self, usage: dict) -> dict | None:
+        if usage.get("subscribed"):
+            return None
+        revoked = bool(usage.get("revoked"))
+        reason = str(usage.get("revoked_reason") or "").strip()
+        if revoked:
+            message = (
+                f"Подписка отозвана владельцем{': ' + reason if reason else ''}. "
+                "Инструмент доступен по подписке — напиши владельцу, если это ошибка."
+            )
+            error = "subscription_revoked"
+        else:
+            message = (
+                "Инструмент доступен по подписке FlipScope: сравнение вариантов, топ возможностей "
+                "и чек-лист осмотра. Оформи доступ у владельца."
+            )
+            error = "subscription_required"
+        return {"error": error, "message": message, "usage": usage}
+
+    def _handle_opportunities(self, params: dict) -> None:
+        """Топ лотов по марже из всей базы — только для подписчиков."""
+        ip = self.client_address[0] if self.client_address else "?"
+        if not _rate_ok(f"opps:{ip}", 80, 60):
+            self._send_json({"error": "Слишком много запросов. Подожди минуту."}, 429)
+            return
+        client_id, is_new = self._cookie_client()
+        set_client = client_id if is_new else None
+        account_id, _ = self._account_context()
+        usage = self._usage_for(client_id, account_id)
+        gate = self._subscription_gate(usage)
+        if gate:
+            self._send_json(gate, 403, set_client=set_client)
+            return
+        city_raw = str((params.get("city") or [""])[0] or "").strip()[:80]
+        city_norm = _norm_city(city_raw) if city_raw else ""
+        try:
+            limit = max(1, min(24, int((params.get("limit") or ["9"])[0])))
+        except (TypeError, ValueError):
+            limit = 9
+        try:
+            max_price = int(float((params.get("max_price") or ["0"])[0] or 0))
+        except (TypeError, ValueError):
+            max_price = 0
+        deals = _live_deals()
+        if not deals:
+            self._send_json({"error": "Живая база Авито пока пуста."}, 503, set_client=set_client)
+            return
+        candidates = []
+        for deal in deals:
+            if deal.tier == "SKIP" or not _quality_deal(deal):
+                continue
+            if deal.profit is None or float(deal.profit) <= 0:
+                continue
+            price = int(deal.listing.price or 0)
+            if max_price and price > max_price:
+                continue
+            if city_norm and _norm_city(deal.listing.city) != city_norm:
+                continue
+            candidates.append(deal)
+        tier_rank = {"HOT": 0, "CHECK": 1, "WATCH": 2, "RISK": 3}
+        candidates.sort(
+            key=lambda d: (tier_rank.get(d.tier, 4), -float(d.profit or 0), -float(d.score or 0))
+        )
+        items = [_short_deal(d) for d in candidates[:limit]]
+        self._send_json(
+            {
+                "ok": True,
+                "city": city_raw,
+                "max_price": max_price,
+                "total": len(candidates),
+                "items": items,
+                "usage": usage,
+            },
+            set_client=set_client,
+        )
+
+    def _handle_compare(self) -> None:
+        """Сравнение вариантов одного телефона — только для подписчиков."""
+        ip = self.client_address[0] if self.client_address else "?"
+        if not _rate_ok(f"compare:{ip}", 40, 60):
+            self._send_json({"error": "Слишком много запросов. Подожди минуту."}, 429)
+            return
+        client_id, is_new = self._cookie_client()
+        set_client = client_id if is_new else None
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400, set_client=set_client)
+            return
+        account_id, _ = self._account_context()
+        usage = self._usage_for(client_id, account_id)
+        gate = self._subscription_gate(usage)
+        if gate:
+            self._send_json(gate, 403, set_client=set_client)
+            return
+        query = str(payload.get("query") or "").strip()[:120]
+        if not query:
+            self._send_json({"error": "Укажи модель телефона для сравнения."}, 400, set_client=set_client)
+            return
+        tokens = _normalize_query(query)
+        city_raw = str(payload.get("city") or "").strip()[:80]
+        city_norm = _norm_city(city_raw) if city_raw else ""
+        deals = _live_deals()
+        if not deals:
+            self._send_json({"error": "Живая база Авито пока пуста."}, 503, set_client=set_client)
+            return
+        matched = [deal for deal in deals if _deal_matches(deal, tokens) and _quality_deal(deal)]
+        if city_norm:
+            matched = [deal for deal in matched if _norm_city(deal.listing.city) == city_norm]
+        matched.sort(key=lambda deal: (int(deal.listing.price or 0), -float(deal.score or 0)))
+        items = [_short_deal(deal) for deal in matched[:14]]
+        self._send_json(
+            {
+                "ok": True,
+                "query": query,
+                "city": city_raw,
+                "total": len(matched),
+                "items": items,
+                "usage": usage,
+            },
+            set_client=set_client,
+        )
+
+    def _handle_exchange(self) -> None:
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        my_title = str(payload.get("my_title") or "").strip()[:120]
+        wanted = str(payload.get("wanted") or "").strip()[:120]
+        city_raw = str(payload.get("city") or "").strip()[:80]
+        condition_key = str(payload.get("condition") or "good").strip().lower()
+        if not my_title or not wanted or not city_raw:
+            self._send_json({"error": "Заполни свой телефон, желаемый телефон и город."}, 400)
+            return
+        coef, condition_label = CONDITION_COEF.get(condition_key, (1.0, "Хорошее"))
+        wanted_tokens = _match_tokens(wanted)
+        if not wanted_tokens:
+            self._send_json({"error": "Укажи модель телефона, который хочешь получить."}, 400)
+            return
+        try:
+            deals = _live_deals()
+        except Exception as exc:
+            self._send_json({"error": f"Не удалось проанализировать базу: {exc}"}, 500)
+            return
+        if not deals:
+            self._send_json({"error": "Живая база Авито пока пуста."}, 503)
+            return
+
+        # Оценка телефона пользователя по медиане его конфигурации в живой базе.
+        my_config = parse_phone(my_title, "")
+        my_market = None
+        my_value = None
+        my_config_label = None
+        if my_config is not None:
+            market_values = [
+                float(deal.market_base)
+                for deal in deals
+                if deal.config is not None
+                and deal.config.key == my_config.key
+                and deal.market_base
+            ]
+            if market_values:
+                market_values.sort()
+                my_market = market_values[len(market_values) // 2]
+                my_value = my_market * coef
+                my_config_label = my_config.label
+
+        city_norm = _norm_city(city_raw)
+        wanted_norm = _match_norm(wanted).strip()
+        tier_rank = {"HOT": 0, "CHECK": 1, "WATCH": 2, "RISK": 3, "SKIP": 4}
+        offers = []
+        seen = set()
+        seen_other = set()
+        other_cities = 0
+        exchange_re = re.compile(r"обмен|обменя|мена\b|поменя|бартер|рассмотрю обмен", re.IGNORECASE)
+
+        for deal in deals:
+            listing = deal.listing
+            if deal.flags.is_sold or deal.flags.price_bait or deal.flags.is_parts or deal.flags.is_fake:
+                continue
+            haystack = _match_norm(
+                " ".join(
+                    [
+                        deal.config.label if deal.config else "",
+                        listing.title,
+                        (listing.description or "")[:300],
+                    ]
+                )
+            )
+            if not all(token in haystack for token in wanted_tokens):
+                continue
+            dedupe_key = (
+                deal.config.label if deal.config else listing.title,
+                listing.price,
+                listing.city,
+                listing.title,
+            )
+            if _norm_city(listing.city) != city_norm:
+                if dedupe_key not in seen_other:
+                    seen_other.add(dedupe_key)
+                    other_cities += 1
+                continue
+            if dedupe_key in seen:
+                continue
+            seen.add(dedupe_key)
+            description = (listing.description or "").strip()
+            exchange_ready = bool(exchange_re.search(f"{listing.title} {description}"))
+            config_norm = _match_norm(deal.config.label if deal.config else listing.title).strip()
+            exact_match = bool(wanted_norm and (wanted_norm in config_norm or config_norm in wanted_norm))
+            topup = round(listing.price - my_value) if my_value is not None else None
+            offers.append(
+                {
+                    "id": listing.id,
+                    "config": deal.config.label if deal.config else listing.title,
+                    "title": listing.title,
+                    "price": listing.price,
+                    "market": round(deal.adjusted_market or deal.market_base or 0) or None,
+                    "city": listing.city,
+                    "condition": listing.extra.get("condition") or "Б/у",
+                    "description": description[:220],
+                    "seller_rating": listing.seller_rating,
+                    "seller_reviews": listing.seller_reviews,
+                    "url": listing.url,
+                    "tier": deal.tier,
+                    "risk_level": deal.risk_level,
+                    "score": round(deal.score or 0, 0),
+                    "exchange_ready": exchange_ready,
+                    "exact_match": exact_match,
+                    "photo": _listing_photos(listing.extra)[0] if _listing_photos(listing.extra) else "",
+                    "topup": topup,
+                }
+            )
+
+        offers.sort(
+            key=lambda item: (
+                0 if item["exact_match"] else 1,
+                0 if item["exchange_ready"] else 1,
+                tier_rank.get(item["tier"], 5),
+                -float(item["score"] or 0),
+                item["price"],
+            )
+        )
+        self._send_json(
+            {
+                "ok": True,
+                "city": city_raw.strip(),
+                "wanted": wanted,
+                "condition": condition_label,
+                "my": {
+                    "title": my_title,
+                    "config": my_config_label,
+                    "market": round(my_market) if my_market else None,
+                    "coefficient": coef,
+                    "estimated_value": round(my_value) if my_value else None,
+                },
+                "offers": offers[:12],
+                "total_city": len(offers),
+                "other_cities": other_cities,
+            }
+        )
+
+    def _handle_ingest(self) -> None:
+        """Принимает выгрузку карточек из Chrome (avito.ru) и обновляет живую выборку."""
+        if not self._cors_allowed():
+            self._send_json({"error": "Origin not allowed"}, 403, cors=True)
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400, cors=True)
+            return
+
+        rows = payload.get("listings")
+        if not isinstance(rows, list) or not rows:
+            self._send_json({"error": "Нужен непустой список listings"}, 400, cors=True)
+            return
+        if len(rows) > 300:
+            self._send_json({"error": "За один раз можно принять до 300 объявлений"}, 413, cors=True)
+            return
+
+        query = str(payload.get("query") or "").strip()[:120]
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        cleaned: list[dict] = []
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                self._send_json({"error": f"Строка {index + 1}: ожидался объект"}, 400, cors=True)
+                return
+            title = str(row.get("title") or "").strip()[:300]
+            try:
+                price = int(round(float(row.get("price"))))
+            except (TypeError, ValueError):
+                price = 0
+            if not title or price <= 0:
+                continue
+            condition = str(row.get("condition") or "").strip()[:60]
+            description = str(row.get("description") or "").strip()[:1000]
+            if re.match(r"^(новое|новый|новая|новые|запечатан)", condition, re.IGNORECASE):
+                continue
+            if re.search(
+                r"новое оригинальное устройство|новый в упаковке|запечатан|не активирован|заводск\w* упаковк",
+                description,
+                re.IGNORECASE,
+            ):
+                continue
+            url = _safe_avito_url(row.get("url"))
+            listing_id = str(row.get("id") or "").strip()[:64]
+            if not listing_id:
+                match = re.search(r"[_-](\d{5,})$", url)
+                listing_id = match.group(1) if match else f"avito-{uuid.uuid4().hex[:12]}"
+            item = {
+                "id": listing_id,
+                "title": title,
+                "price": price,
+                "description": description,
+                "url": url,
+                "city": _city_from_url(url) or str(row.get("city") or "Россия").strip()[:80] or "Россия",
+                "condition": condition or "Б/у",
+                "source": "avito",
+                "collected_at": now,
+                "first_seen_at": now,
+                "last_seen_at": now,
+            }
+            photos = _listing_photos(row)
+            if photos:
+                item["photo"] = photos[0]
+                item["photos"] = photos
+            for key in ("seller_rating", "seller_reviews"):
+                value = row.get(key)
+                if value is None or str(value).strip() == "":
+                    continue
+                try:
+                    item[key] = (
+                        max(0.0, min(5.0, float(value)))
+                        if key == "seller_rating"
+                        else max(0, int(float(value)))
+                    )
+                except (TypeError, ValueError):
+                    pass
+            cleaned.append(item)
+
+        if not cleaned:
+            self._send_json({"error": "Ни одной корректной карточки (нужны title и price > 0)"}, 400, cors=True)
+            return
+
+        alerts_created: list[dict] = []
+        with LIVE_LOCK:
+            doc = _load_live_doc()
+            existing: dict[str, dict] = {
+                str(row.get("id")): row for row in doc.get("listings", []) if isinstance(row, dict)
+            }
+            added = 0
+            updated = 0
+            candidate_ids: set[str] = set()
+            compare_keys = ("title", "price", "description", "url", "city", "condition", "seller_rating", "seller_reviews", "photo", "photos")
+            for item in cleaned:
+                lid = item["id"]
+                if lid in existing:
+                    old = existing[lid]
+                    old_price = int(float(old.get("price") or 0))
+                    changed = any((old.get(key) or None) != (item.get(key) or None) for key in compare_keys)
+                    if changed:
+                        updated += 1
+                        if "photos" not in item:
+                            # Новый снимок без фото не должен стирать уже сохранённые фото.
+                            item = {k: v for k, v in item.items() if k not in ("photo", "photos")}
+                        existing[lid].update(item)
+                        try:
+                            new_price = int(float(item.get("price") or 0))
+                        except (TypeError, ValueError):
+                            new_price = old_price
+                        if new_price != old_price:
+                            # История цен: храним прошлую цену и момент, когда она была актуальна.
+                            history = existing[lid].get("price_history")
+                            history = history if isinstance(history, list) else []
+                            history.append(
+                                {
+                                    "price": old_price,
+                                    "at": old.get("last_seen_at") or old.get("collected_at") or now,
+                                }
+                            )
+                            existing[lid]["price_history"] = history[-20:]
+                            existing[lid]["price_before"] = old_price
+                        if new_price < old_price:
+                            candidate_ids.add(lid)
+                    existing[lid]["last_seen_at"] = now
+                    existing[lid].setdefault(
+                        "first_seen_at", old.get("first_seen_at") or old.get("collected_at") or now
+                    )
+                else:
+                    existing[lid] = item
+                    added += 1
+                    candidate_ids.add(lid)
+            listings = list(existing.values())
+            meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
+            queries = meta.get("queries") if isinstance(meta.get("queries"), list) else []
+            if query and query not in queries:
+                queries.append(query)
+            meta.update(
+                {
+                    "source": "avito.ru (б/у, все города; сбор через Chrome пользователя)",
+                    "collected_at": now,
+                    "city": "Россия",
+                    "queries": queries,
+                    "count": len(listings),
+                }
+            )
+            _save_json_file(LIVE_FILE, {"meta": meta, "listings": listings})
+
+            # Автоматический разбор новых лотов и упавших цен → алерты.
+            # При массовом сборе можно временно отключить: FLIPSCOPE_INGEST_ALERTS=0.
+            if candidate_ids and ALERT_TIERS and os.environ.get("FLIPSCOPE_INGEST_ALERTS", "1") != "0":
+                try:
+                    deals = analyze_listings([Listing.from_dict(row) for row in listings], Settings())
+                except Exception:
+                    deals = []
+                alert_state = _load_json_file(ALERT_STATE_FILE, {})
+                if not isinstance(alert_state, dict):
+                    alert_state = {}
+                alerts = _load_json_file(ALERTS_FILE, [])
+                if not isinstance(alerts, list):
+                    alerts = []
+                recent_alert_keys = {
+                    (str(a.get("title") or ""), a.get("price"), str(a.get("city") or ""))
+                    for a in alerts
+                    if isinstance(a, dict)
+                }
+                for deal in deals:
+                    lid = str(deal.listing.id)
+                    if lid not in candidate_ids or deal.tier not in ALERT_TIERS:
+                        continue
+                    previous = alert_state.get(lid) if isinstance(alert_state.get(lid), dict) else None
+                    if (
+                        previous
+                        and previous.get("tier") == deal.tier
+                        and float(previous.get("price") or 0) <= float(deal.listing.price)
+                    ):
+                        continue
+                    alert_key = (
+                        str(deal.config.label if deal.config else deal.listing.title),
+                        deal.listing.price,
+                        str(deal.listing.city or ""),
+                    )
+                    if alert_key in recent_alert_keys:
+                        continue
+                    message = _format_alert(deal, deal.tier)
+                    sent, telegram_status = _send_telegram(message, deal.listing.url)
+                    record = {
+                        "id": lid,
+                        "kind": deal.tier,
+                        "title": deal.config.label if deal.config else deal.listing.title,
+                        "price": deal.listing.price,
+                        "market": deal.adjusted_market or deal.market_base,
+                        "profit": deal.profit,
+                        "roi": deal.roi,
+                        "risk": deal.risk_level,
+                        "url": deal.listing.url,
+                        "city": deal.listing.city,
+                        "message": message,
+                        "created_at": now,
+                        "telegram": {"sent": sent, "status": telegram_status},
+                    }
+                    alerts.insert(0, record)
+                    alerts_created.append(record)
+                    recent_alert_keys.add(alert_key)
+                    alert_state[lid] = {
+                        "tier": deal.tier,
+                        "price": deal.listing.price,
+                        "alerted_at": now,
+                    }
+                if alerts_created:
+                    _save_json_file(ALERTS_FILE, alerts[:100])
+                    _save_json_file(ALERT_STATE_FILE, alert_state)
+
+        self._send_json(
+            {
+                "ok": True,
+                "query": query,
+                "added": added,
+                "updated": updated,
+                "total": len(listings),
+                "queries": queries,
+                "alerts": [
+                    {"id": a["id"], "kind": a["kind"], "price": a["price"], "telegram": a["telegram"]}
+                    for a in alerts_created
+                ],
+            },
+            cors=True,
+        )
+
+    def _handle_admin_login(self) -> None:
+        if not ADMIN_PASSWORD:
+            self._send_json({"error": "ADMIN_PASSWORD не задан в .env — вход владельца отключён."}, 503)
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        ip = self.client_address[0] if self.client_address else "?"
+        throttle_key = f"admin:{ip}"
+        if _auth_blocked(throttle_key):
+            self._send_json({"error": "Слишком много попыток входа. Подожди 10 минут."}, 429)
+            return
+        password = str(payload.get("password") or "")
+        if not hmac.compare_digest(password, ADMIN_PASSWORD):
+            _auth_fail(throttle_key)
+            time.sleep(0.35)
+            self._send_json({"error": "Неверный пароль"}, 401)
+            return
+        _auth_clear(throttle_key)
+        token = secrets.token_urlsafe(32)
+        with ADMIN_LOCK:
+            now = time.time()
+            for existing, expires in list(ADMIN_TOKENS.items()):
+                if expires <= now:
+                    ADMIN_TOKENS.pop(existing, None)
+            ADMIN_TOKENS[token] = now + ADMIN_TOKEN_TTL
+        self._send_json({"ok": True}, cookies=[self._admin_cookie(token)])
+
+    def _handle_admin_logout(self) -> None:
+        token = self._admin_token()
+        if token:
+            with ADMIN_LOCK:
+                ADMIN_TOKENS.pop(token, None)
+        self._send_json({"ok": True}, cookies=[self._admin_cookie("", max_age=0)])
+
+    def _handle_admin_settings(self) -> None:
+        if not self._is_admin():
+            self._send_json({"error": "Требуется вход владельца"}, 401)
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        settings = _load_settings()
+        for key in ("contact_telegram", "contact_whatsapp", "contact_vk", "card_number", "card_holder"):
+            if key in payload:
+                value = str(payload.get(key) or "").strip()[:200]
+                if key == "contact_telegram":
+                    value = re.sub(r"^https?://t\.me/", "", value).strip("/")
+                    value = value.lstrip("@")
+                if key == "contact_whatsapp":
+                    value = re.sub(r"[^\d+]", "", value)
+                settings[key] = value
+        for key in ("price_30", "price_90"):
+            if key in payload:
+                try:
+                    value = int(float(payload.get(key)))
+                except (TypeError, ValueError):
+                    self._send_json({"error": "Цена должна быть числом"}, 400)
+                    return
+                if value < 1 or value > 1_000_000:
+                    self._send_json({"error": "Цена вне диапазона"}, 400)
+                    return
+                settings[key] = value
+        _save_json_file(SETTINGS_FILE, settings)
+        self._send_json({"ok": True, "settings": _load_settings(), "public": _public_config()})
+
+    def _handle_admin_create_code(self) -> None:
+        if not self._is_admin():
+            self._send_json({"error": "Требуется вход владельца"}, 401)
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        try:
+            days = int(float(payload.get("days")))
+            price = int(float(payload.get("price")))
+        except (TypeError, ValueError):
+            self._send_json({"error": "Укажи срок в днях и цену числом"}, 400)
+            return
+        if days < 1 or days > 3650:
+            self._send_json({"error": "Срок должен быть от 1 до 3650 дней"}, 400)
+            return
+        if price < 0 or price > 1_000_000:
+            self._send_json({"error": "Цена вне диапазона"}, 400)
+            return
+        buyer = str(payload.get("buyer") or "").strip()[:120]
+        note = str(payload.get("note") or "").strip()[:240]
+        now = datetime.now(timezone.utc)
+        with CODES_LOCK:
+            codes = _load_codes()
+            code = _generate_code(codes)
+            entry = {
+                "days": days,
+                "price": price,
+                "buyer": buyer,
+                "note": note,
+                "created_at": now.isoformat(timespec="seconds"),
+                "expires_at": (now + timedelta(days=CODE_TTL_DAYS)).isoformat(timespec="seconds"),
+                "used_by": None,
+                "used_at": None,
+                "revoked": False,
+            }
+            codes[code] = entry
+            _save_codes(codes)
+        self._send_json({"ok": True, "code": code, "entry": entry})
+
+    def _handle_admin_revoke_code(self) -> None:
+        if not self._is_admin():
+            self._send_json({"error": "Требуется вход владельца"}, 401)
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        code = str(payload.get("code") or "").strip().upper()
+        reason = str(payload.get("reason") or "").strip()[:200]
+        with CODES_LOCK:
+            codes = _load_codes()
+            entry = codes.get(code)
+            if not isinstance(entry, dict):
+                self._send_json({"error": "Код не найден"}, 404)
+                return
+            # Отзыв работает и для активированного кода: доступ покупателя останавливается,
+            # а клиент видит статус «Подписка отозвана» и причину (сессии сохраняем для показа статуса).
+            if entry.get("used_by_account"):
+                ACCOUNTS.revoke(str(entry.get("used_by_account")), reason)
+            elif entry.get("used_by"):
+                USAGE.revoke(str(entry.get("used_by")), reason, mark_revoked=True)
+            entry["revoked"] = True
+            entry["revoked_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            entry["revoke_reason"] = reason
+            _save_codes(codes)
+        self._send_json({"ok": True, "code": code, "status": _code_status(entry), "reason": reason})
+
+    def _handle_login(self) -> None:
+        client_id, is_new = self._cookie_client()
+        set_client = client_id if is_new else None
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400, set_client=set_client)
+            return
+        login_clean, password_text, validation_error = _validate_credentials(payload.get("login"), payload.get("password"))
+        if validation_error:
+            self._send_json({"error": validation_error}, 400, set_client=set_client)
+            return
+        ip = self.client_address[0] if self.client_address else "?"
+        throttle_key = f"login:{ip}:{login_clean.lower()}"
+        if _auth_blocked(throttle_key):
+            self._send_json({"error": "Слишком много попыток входа. Подожди 10 минут."}, 429, set_client=set_client)
+            return
+        account_id = ACCOUNTS.authenticate(login_clean, password_text)
+        if not account_id:
+            _auth_fail(throttle_key)
+            self._send_json({"error": "Неверный логин или пароль."}, 401, set_client=set_client)
+            return
+        _auth_clear(throttle_key)
+        token = secrets.token_urlsafe(32)
+        ACCOUNTS.add_device(account_id, token, self.headers.get("User-Agent", ""))
+        usage = self._usage_for(client_id, account_id)
+        self._send_json(
+            {"ok": True, "session": token, "usage": usage},
+            set_client=set_client,
+            cookies=[self._session_cookie(token)],
+        )
+
+    def _handle_logout(self) -> None:
+        client_id, is_new = self._cookie_client()
+        token = self._session_token()
+        if token:
+            ACCOUNTS.remove_device(token)
+        usage = self._usage_for(client_id, None)
+        self._send_json(
+            {"ok": True, "session": "", "usage": usage},
+            set_client=client_id if is_new else None,
+            cookies=[self._clear_session_cookie()],
+        )
+
+    def _handle_activate(self) -> None:
+        client_id, is_new = self._cookie_client()
+        set_client = client_id if is_new else None
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400, set_client=set_client)
+            return
+        raw_code = str(payload.get("code") or "").strip()
+        normalized = raw_code.upper()
+        if not raw_code:
+            self._send_json({"error": "Введи код активации"}, 400, set_client=set_client)
+            return
+        session_account, session_token = self._account_context()
+        if normalized == PROMO_CODE:
+            USAGE.activate_promo(client_id, raw_code)
+            usage = self._usage_for(client_id, session_account)
+            self._send_json({"ok": True, "promo": True, "usage": usage}, set_client=set_client)
+            return
+
+        ip = self.client_address[0] if self.client_address else "?"
+        login_clean, password_text, validation_error = _validate_credentials(payload.get("login"), payload.get("password"))
+        result: dict | None = None
+        status = 200
+        cookies: list[str] | None = None
+        with CODES_LOCK:
+            codes = _load_codes()
+            entry = codes.get(normalized)
+            if not isinstance(entry, dict):
+                result = {"error": "Код не найден. Проверь написание или свяжись с владельцем."}
+                status = 400
+            elif entry.get("revoked"):
+                result = {"error": "Код отозван владельцем."}
+                status = 400
+            elif entry.get("used_by_account"):
+                result = {"error": "Этот код уже привязан к аккаунту. Поделиться им нельзя — нужен новый код."}
+                status = 400
+            else:
+                legacy_uid = str(entry.get("used_by") or "")
+                legacy_usage = USAGE.snapshot(legacy_uid) if legacy_uid else None
+                legacy_active = bool(legacy_uid and legacy_usage and legacy_usage.get("subscribed"))
+                try:
+                    days = max(1, int(entry.get("days") or 30))
+                except (TypeError, ValueError):
+                    days = 30
+                plan_name = f"{days} дней"
+                now = datetime.now(timezone.utc)
+                if legacy_uid and not legacy_active:
+                    result = {"error": "Этот код уже использован. Если нужна помощь — напиши владельцу."}
+                    status = 400
+                else:
+                    expires = _parse_iso(entry.get("expires_at"))
+                    if not legacy_active and expires and expires <= now:
+                        result = {"error": "Срок действия кода истёк. Попроси владельца выдать новый."}
+                        status = 400
+                    else:
+                        account_id = session_account if session_account and ACCOUNTS.snapshot(session_account) else None
+                        token = session_token if account_id else ""
+                        add_device = False
+                        if not account_id:
+                            if not str(payload.get("login") or "").strip() or not str(payload.get("password") or ""):
+                                result = {
+                                    "error": "Введи логин и пароль — код привяжется к аккаунту, и подписку нельзя будет передать другому.",
+                                    "need_credentials": True,
+                                }
+                                status = 400
+                            elif validation_error:
+                                result = {"error": validation_error}
+                                status = 400
+                            else:
+                                throttle_key = f"activate:{ip}:{login_clean.lower()}"
+                                if _auth_blocked(throttle_key):
+                                    result = {"error": "Слишком много попыток. Подожди 10 минут."}
+                                    status = 429
+                                else:
+                                    account_id, account_error = ACCOUNTS.ensure_account(login_clean, password_text)
+                                    if account_error or not account_id:
+                                        _auth_fail(throttle_key)
+                                        result = {"error": account_error or "Не удалось создать аккаунт"}
+                                        status = 401
+                                    else:
+                                        _auth_clear(throttle_key)
+                                        token = secrets.token_urlsafe(32)
+                                        add_device = True
+                        if result is None and account_id:
+                            if legacy_active:
+                                ACCOUNTS.grant(
+                                    account_id,
+                                    plan=str(legacy_usage.get("plan") or plan_name),
+                                    use_until=legacy_usage.get("subscribed_until"),
+                                )
+                                USAGE.revoke(legacy_uid, mark_revoked=False)
+                            else:
+                                ACCOUNTS.grant(account_id, days=days, plan=plan_name)
+                            if add_device:
+                                ACCOUNTS.add_device(account_id, token, self.headers.get("User-Agent", ""))
+                            account_snapshot = ACCOUNTS.snapshot(account_id)
+                            entry["used_by"] = account_id
+                            entry["used_by_account"] = account_id
+                            entry["used_at"] = now.isoformat(timespec="seconds")
+                            entry["used_login"] = account_snapshot["login"] if account_snapshot else ""
+                            _save_codes(codes)
+                            usage = self._usage_for(client_id, account_id)
+                            cookies = [self._session_cookie(token)]
+                            result = {
+                                "ok": True,
+                                "promo": False,
+                                "days": days,
+                                "plan": account_snapshot["plan"] if account_snapshot else plan_name,
+                                "usage": usage,
+                                "session": token,
+                                "account": {"login": account_snapshot["login"]} if account_snapshot else None,
+                                "migrated": bool(legacy_active),
+                            }
+        if result is None:
+            result = {"error": "Не удалось активировать код"}
+            status = 400
+        self._send_json(result, status, set_client=set_client, cookies=cookies)
+
+
+def main() -> None:
+    print(f"FlipScope открыт: http://{HOST}:{PORT}")
+    print(f"Бесплатных поисков: {FREE_LIMIT}. Демо-промокод для безлимита: {PROMO_CODE}")
+    print("Остановить сервер: Ctrl+C")
+    ThreadingHTTPServer((HOST, PORT), AppHandler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
