@@ -1802,6 +1802,9 @@ class AppHandler(BaseHTTPRequestHandler):
             and not deal.flags.exchange_only
             and not deal.flags.is_sold
             and not deal.flags.price_bait
+            # В живой базе неопознанные объявления — это в основном зарядки, чехлы и запчасти:
+            # в результатах поиска по модели им не место.
+            and not (source == "avito" and deal.config is None)
             and not (deal.config is None and int(deal.listing.price or 0) < 3000)
         ]
         if city_norm:
