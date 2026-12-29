@@ -97,6 +97,19 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(parse_phone("Apple iPhone 16e 128GB").label, "Apple iPhone 16e 128GB")
         self.assertEqual(parse_phone("iPhone SE 2022 64 ГБ").label, "Apple iPhone SE 64GB")
         self.assertEqual(parse_phone("iPhone 16 Pro 256GB").label, "Apple iPhone 16 Pro 256GB")
+        self.assertEqual(parse_phone("iPhone 6S, 16 ГБ, 1 SIM").label, "Apple iPhone 6s 16GB")
+        self.assertEqual(parse_phone("iPhone SE, 16 ГБ").label, "Apple iPhone SE 16GB")
+        self.assertEqual(parse_phone("iPhone 17 Pro Max, 2048 ГБ").label, "Apple iPhone 17 Pro Max 2048GB")
+
+    def test_title_wins_over_description_mentions(self) -> None:
+        self.assertEqual(
+            parse_phone("vivo X300, 12/256 ГБ", "Обмен на iPhone 16 Pro 256 ГБ, рассматриваю варианты").label,
+            "Vivo X300 256GB",
+        )
+        self.assertEqual(
+            parse_phone("Samsung Galaxy S24, 8/256 ГБ", "Возможен обмен на iPhone 15 Pro Max 256 ГБ").label,
+            "Samsung Galaxy S24 256GB",
+        )
 
     def test_android_brands(self) -> None:
         self.assertEqual(parse_phone("Vivo V30 8/256 ГБ").label, "Vivo V30 256GB")

@@ -1905,7 +1905,7 @@
       : image
         ? `<div class="cat-thumb ${image.photo ? "photo" : ""}"><img src="${image.src}" alt="${escapeHtml(model.label)}" loading="lazy" decoding="async" draggable="false" /></div>`
         : '<div class="cat-thumb"><span class="generic-phone"></span></div>';
-    const storage = model.storage_gb >= 1024 ? "1 TB" : `${model.storage_gb} GB`;
+    const storage = model.storage_gb >= 1024 ? `${model.storage_gb / 1024} TB` : `${model.storage_gb} GB`;
     const count = `${model.count} ${plural(model.count, "объявление", "объявления", "объявлений")}`;
     const cities = `${model.cities} ${plural(model.cities, "город", "города", "городов")}`;
     const label = escapeHtml(model.label);

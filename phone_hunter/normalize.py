@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-ALLOWED_STORAGE = {32, 64, 128, 256, 512, 1024}
+ALLOWED_STORAGE = {16, 32, 64, 128, 256, 512, 1024, 2048}
 
 _STORAGE_RE = re.compile(r"(?<!\d)(\d{1,4})\s*(gb|гб|g\b|tb|тб|t\b)", re.IGNORECASE)
 
@@ -347,6 +347,9 @@ def _parse_apple(text: str) -> tuple[str, str] | None:
     if mx:
         variant = {"xr": "XR", "xs": "XS", "xs max": "XS Max", "x": "X"}[re.sub(r"\s+", " ", mx.group(1))]
         return "Apple", f"iPhone {variant}"
+    ms = re.search(r"(?:iphone|айфон)\s*(6|5)\s*s(?![a-z0-9])(?:\s*(plus)(?![a-z]))?", text)
+    if ms:
+        return "Apple", f"iPhone {ms.group(1)}s" + (" Plus" if ms.group(2) else "")
     m = re.search(
         r"(?:iphone|айфон)\s*(\d{1,2})\s*(pro\s*max|promax|pro|plus|mini|air)?",
         text,
