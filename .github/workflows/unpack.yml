@@ -1,4 +1,4 @@
-name: Unpack source
+name: Sync source from archive
 
 on:
   push:
@@ -9,16 +9,12 @@ permissions:
   contents: write
 
 jobs:
-  unpack:
+  sync:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack FlipScope source
+      - name: Sync FlipScope source from FlipScope-GitHub.zip
         run: |
-          if [ -f server.py ]; then
-            echo "Source already unpacked"
-            exit 0
-          fi
           python3 - <<'PY'
           import os, shutil, zipfile
           dst = "_unpack"
@@ -47,5 +43,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Unpack FlipScope source from archive" || exit 0
+          git commit -m "Sync FlipScope source from archive" || exit 0
           git push
