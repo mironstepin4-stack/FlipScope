@@ -12,7 +12,7 @@ TIER_TITLES = {
     "HOT": "🔥 ГОРЯЧИЕ — можно брать (низкий риск)",
     "CHECK": "🟡 ПРОВЕРИТЬ ВРУЧНУЮ — потенциал есть, но есть риск",
     "RISK": "⛔ РИСК/СКАМ — не отправлять подписчикам без проверки",
-    "WATCH": "👀 НАБЛЮДАТЬ — маржа ниже порога",
+    "WATCH": "👀 НАБЛЮДАТЬ — доход ниже порога",
 }
 
 
@@ -43,7 +43,7 @@ def print_deal(deal: Deal, show_skipped: bool) -> None:
     )
     print(
         f"  Реалистичная продажа: {_money(deal.resale)} | расходы: {_money(deal.costs)} | "
-        f"маржа: {_money(deal.profit)} | ROI: {deal.roi:.1%} | скоринг: {deal.score:.0f}/100"
+        f"доход: {_money(deal.profit)} | ROI: {deal.roi:.1%} | скоринг: {deal.score:.0f}/100"
     )
     print(f"  Риск: {deal.risk_level} ({deal.risk_points:.2f} б.)")
     if deal.reasons:

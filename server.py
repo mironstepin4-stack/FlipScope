@@ -1696,7 +1696,7 @@ def _format_alert(deal, kind: str) -> str:
         name,
         f"Цена: {_fmt_money(listing.price)}" + (f" (было {_fmt_money(price_before)})" if price_before else ""),
         f"Рынок: {_fmt_money(market)}" + (f" (−{discount:.0f}%)" if discount > 0 else ""),
-        f"Маржа после расходов: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))} · ROI {(deal.roi or 0) * 100:.1f}%".replace(".", ","),
+        f"Доход после расходов: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))} · ROI {(deal.roi or 0) * 100:.1f}%".replace(".", ","),
     ]
     if deal.reasons:
         lines.append("")
@@ -1795,7 +1795,7 @@ def _format_watch_alert(deal, item: dict) -> str:
         "",
         name,
         f"Цена: {_fmt_money(listing.price)}" + (f" · рынок {_fmt_money(market)}" if market else ""),
-        f"Маржа: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))} · ROI {((deal.roi or 0) * 100):.1f}%".replace(".", ","),
+        f"Доход: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))} · ROI {((deal.roi or 0) * 100):.1f}%".replace(".", ","),
     ]
     if listing.city:
         lines.append(f"Город: {listing.city}")
@@ -2579,7 +2579,7 @@ class AppHandler(BaseHTTPRequestHandler):
         return {"error": error, "message": message, "usage": usage}
 
     def _handle_opportunities(self, params: dict) -> None:
-        """Топ лотов по марже из всей базы — только для подписчиков."""
+        """Топ лотов по доходу из всей базы — только для подписчиков."""
         ip = self.client_address[0] if self.client_address else "?"
         if not _rate_ok(f"opps:{ip}", 80, 60):
             self._send_json({"error": "Слишком много запросов. Подожди минуту."}, 429)

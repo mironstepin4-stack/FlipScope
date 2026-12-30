@@ -13,7 +13,7 @@ TIER_ORDER = {"HOT": 0, "CHECK": 1, "RISK": 2, "WATCH": 3, "SKIP": 4}
 @dataclass
 class Settings:
     # Порог «горячего» предложения
-    min_roi: float = 0.12          # чистая маржа / цена покупки
+    min_roi: float = 0.12          # чистый доход / цена покупки
     min_profit: float = 5000.0     # чистая прибыль в рублях
     min_samples: int = 4           # минимум чистых объявлений для оценки рынка
 
@@ -327,12 +327,12 @@ def _evaluate(
         warnings.append("цена выше скорректированного рынка")
 
     qualifies = roi >= settings.min_roi and profit >= settings.min_profit
-    # Показываем и недорогие лоты с небольшой, но реальной маржой (бюджетные телефоны для перекупа).
+    # Показываем и недорогие лоты с небольшим, но реальным доходом (бюджетные телефоны для перекупа).
     interesting = profit >= 1000 and roi >= 0.04
 
     if not interesting:
         deal.skip_reason = (
-            f"маржа ниже порога: прибыль {profit:,.0f} ₽, ROI {roi:.1%} "
+            f"доход ниже порога: прибыль {profit:,.0f} ₽, ROI {roi:.1%} "
             f"(нужно ≥{settings.min_profit:,.0f} ₽ и ≥{settings.min_roi:.0%})"
         )
         deal.tier = "SKIP"

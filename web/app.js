@@ -1245,7 +1245,7 @@
     $("#results-title").textContent = "Сканируем предложения…";
     $("#results-subtitle").textContent = query
       ? `Ищем «${query}» и сравниваем похожие телефоны в выборке.`
-      : "Сравниваем все телефоны в выборке и считаем маржу.";
+      : "Сравниваем все телефоны в выборке и считаем доход.";
     $("#result-stats").classList.add("hidden");
     $("#deal-list").classList.add("hidden");
     $("#no-results").classList.add("hidden");
@@ -1504,7 +1504,7 @@
 
   function shortSkipReason(deal) {
     const reason = String(deal.skip_reason || "");
-    if (reason.startsWith("маржа ниже порога")) return "маржа ниже порога";
+    if (reason.startsWith("доход ниже порога") || reason.startsWith("маржа ниже порога")) return "доход ниже порога";
     if (reason.startsWith("мало данных о рынке")) return "мало данных о рынке";
     if (reason.includes("запчаст") || reason.includes("дефект")) return "дефект или запчасти";
     if (reason.includes("реплика") || reason.includes("копия")) return "реплика";
@@ -1518,7 +1518,7 @@
   }
 
   function autoSkippedDeals(visibleDeals, skippedDeals) {
-    // Базовые модели иногда целиком не проходят порог маржи. Чтобы они не пропадали
+    // Базовые модели иногда целиком не проходят порог дохода. Чтобы они не пропадали
     // из поиска, показываем по 2 лучших отсеянных лота для моделей без выгодных лотов.
     const visibleLabels = new Set(visibleDeals.map((deal) => String(deal.config || deal.listing?.title || "")));
     const groups = new Map();
@@ -1590,7 +1590,7 @@
         <div class="deal-numbers">
           <span class="deal-price">${money(listing.price)}</span>
           <span class="deal-market">рынок ${money(deal.adjusted_market || deal.market_base)}</span>
-          <span class="deal-profit ${profitNegative}">${money(deal.profit, true)} маржа</span>
+          <span class="deal-profit ${profitNegative}">${money(deal.profit, true)} доход</span>
           <span class="deal-roi">ROI ${percent(deal.roi, 1)} · ${score.toFixed(0)}/100</span>
         </div>
         <div class="deal-progress"><i style="width:${score}%"></i></div>
@@ -1715,7 +1715,7 @@
       <div class="insight-metrics">
         <div class="im"><small>ЦЕНА</small><b>${money(listing.price)}</b></div>
         <div class="im"><small>ПРОДАЖА</small><b>${money(leader.resale)}</b></div>
-        <div class="im"><small>МАРЖА</small><b class="${Number(leader.profit) > 0 ? "good" : ""}">${money(leader.profit, true)}</b></div>
+        <div class="im"><small>ДОХОД</small><b class="${Number(leader.profit) > 0 ? "good" : ""}">${money(leader.profit, true)}</b></div>
       </div>
       <div class="insight-actions">
         <button type="button" class="btn btn-lime" data-detail-id="${escapeHtml(listing.id)}">Открыть разбор <b aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</b></button>
@@ -1798,7 +1798,7 @@
           <span>Купить <b>${money(listing.price)}</b></span><i aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</i>
           <span>Расходы <b>${money(deal.costs)}</b></span><i aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</i>
           <span>Продать <b>${money(deal.resale)}</b></span><i aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</i>
-          <span class="${Number(deal.profit) > 0 ? "good" : "bad"}">Маржа <b>${money(deal.profit, true)}</b></span>
+          <span class="${Number(deal.profit) > 0 ? "good" : "bad"}">Доход <b>${money(deal.profit, true)}</b></span>
         </div>`
       : "";
     $("#detail-content").innerHTML = `
@@ -1811,7 +1811,7 @@
         <div class="detail-head-main">
           <span class="tier-badge tier-${escapeHtml(deal.tier)}">${tierLabel}</span>
           <h2>${escapeHtml(deal.config || listing.title || "Объявление")}</h2>
-          <div class="detail-sub">${escapeHtml(listing.city || "Город не указан")}${state.lastSource === "demo" ? " · демо-данные" : ""}${deal.risk_level ? ` · риск: ${escapeHtml(deal.risk_level)}` : ""}</div>
+          <div class="detail-sub">${escapeHtml(listing.city || "Город не указан")}${state.lastSource === "demo" ? " · демо-данные" : ""}${deal.risk_level ? ` · риск: ${escapeHtml(({ low: "низкий", medium: "средний", high: "высокий" })[deal.risk_level] || deal.risk_level)}` : ""}</div>
         </div>
         <div class="detail-price"><b>${money(listing.price)}</b><small>цена в объявлении</small></div>
       </div>
@@ -1819,7 +1819,7 @@
       <div class="detail-metrics">
         <div class="detail-metric"><small>МЕДИАНА РЫНКА</small><b>${money(deal.market_base)}</b></div>
         <div class="detail-metric"><small>С ПОПРАВКАМИ</small><b>${money(deal.adjusted_market)}</b></div>
-        <div class="detail-metric"><small>МАРЖА / ROI</small><b style="color:${Number(deal.profit) > 0 ? "var(--lime)" : "var(--red)"}">${money(deal.profit, true)} · ${percent(deal.roi, 1)}</b></div>
+        <div class="detail-metric"><small>ДОХОД / ROI</small><b style="color:${Number(deal.profit) > 0 ? "var(--lime)" : "var(--red)"}">${money(deal.profit, true)} · ${percent(deal.roi, 1)}</b></div>
       </div>
       ${planHtml}
       <div class="detail-description">${escapeHtml(listing.title || "")}${listing.description ? `\n\n${escapeHtml(listing.description)}` : ""}</div>
@@ -1916,7 +1916,7 @@
           </div>
           <b class="alert-title">${escapeHtml(alert.title || "Лот")}</b>
           <div class="alert-row"><strong>${money(alert.price)}</strong><span>рынок ${money(alert.market)}</span></div>
-          <div class="alert-margin">${money(alert.profit, true)} маржа · ROI ${percent(alert.roi, 1)}</div>
+          <div class="alert-margin">${money(alert.profit, true)} доход · ROI ${percent(alert.roi, 1)}</div>
           <div class="alert-actions">
             <button type="button" class="alert-search" data-search-alert="${escapeHtml(alert.title || "")}">Показать в поиске</button>
             ${safeUrl ? `<a class="alert-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : ""}
@@ -2271,7 +2271,7 @@
         </div>
         <div class="opp-nums">
           <b>${money(item.price)}</b>
-          <strong>${money(item.profit, true)} маржа</strong>
+          <strong>${money(item.profit, true)} доход</strong>
           <small>${roi}${item.invested ? ` · вложить ${money(item.invested)}` : ""}</small>
         </div>
       </article>`;
@@ -2340,7 +2340,7 @@
       const deliveryText = delivery.label && delivery.label !== "Не указана" ? delivery.label : "доставка не указана";
       const profit = item.profit;
       const profitHtml = profit !== null && profit !== undefined
-        ? `<div class="cmp-cand-profit ${Number(profit) < 0 ? "negative" : ""}">${money(profit, true)} маржа${item.roi !== null && item.roi !== undefined ? ` · ROI ${percent(item.roi, 0)}` : ""}</div>`
+        ? `<div class="cmp-cand-profit ${Number(profit) < 0 ? "negative" : ""}">${money(profit, true)} доход${item.roi !== null && item.roi !== undefined ? ` · ROI ${percent(item.roi, 0)}` : ""}</div>`
         : "";
       return `<button type="button" class="cmp-cand ${selected ? "is-selected" : ""}" data-compare-id="${escapeHtml(item.id)}" aria-pressed="${selected}">
         ${shortThumb(item)}
@@ -2384,7 +2384,7 @@
     })));
     rows.push(row("Рынок", selected.map((item) => cell(item.market ? money(item.market) : "—"))));
     rows.push(row("Ниже рынка", selected.map((item) => cell(item.savings_pct !== null && item.savings_pct !== undefined ? `${item.savings_pct > 0 ? "−" : "+"}${Math.abs(item.savings_pct)}%` : "—", Number(item.savings_pct) >= 20 ? "best" : ""))));
-    rows.push(row("Маржа", selected.map((item) => cell(item.profit !== null && item.profit !== undefined ? money(item.profit, true) : "—", item.profit !== null && item.profit !== undefined && Number(item.profit) === maxProfit && maxProfit > 0 ? "best" : ""))));
+    rows.push(row("Доход", selected.map((item) => cell(item.profit !== null && item.profit !== undefined ? money(item.profit, true) : "—", item.profit !== null && item.profit !== undefined && Number(item.profit) === maxProfit && maxProfit > 0 ? "best" : ""))));
     rows.push(row("ROI", selected.map((item) => cell(item.roi !== null && item.roi !== undefined ? percent(item.roi, 1) : "—", item.roi !== null && item.roi !== undefined && Number(item.roi) === maxRoi && maxRoi > 0 ? "best" : ""))));
     rows.push(row("Вложить всего", selected.map((item) => cell(money(item.invested)))));
     rows.push(row("Состояние", selected.map((item) => cell(escapeHtml(item.condition || "—")))));
@@ -2402,7 +2402,7 @@
     rows.push(row("Риск", selected.map((item) => {
       const risk = item.risk_level === "high" ? "высокий" : item.risk_level === "medium" ? "средний" : "низкий";
       if (item.tier === "SKIP") {
-        const note = String(item.skip_reason || "низкая маржа или мало данных для оценки").slice(0, 72);
+        const note = String(item.skip_reason || "низкий доход или мало данных для оценки").slice(0, 72);
         return cell(`${escapeHtml(TIER_LABEL.SKIP || "Пропуск")}<small>${escapeHtml(note)}</small>`);
       }
       return cell(`${escapeHtml(TIER_LABEL[item.tier] || item.tier || "—")}<small>риск: ${escapeHtml(risk)}</small>`);
@@ -2756,7 +2756,7 @@
         ? matches.map((m) => {
           const metaBits = [m.city ? escapeHtml(m.city) : "", m.market ? `рынок ${money(m.market)}` : ""].filter(Boolean).join(" · ");
           const profit = Number(m.profit || 0);
-          const profitBit = m.profit !== null && m.profit !== undefined ? `<span>маржа ${money(profit, true)}</span>` : "";
+          const profitBit = m.profit !== null && m.profit !== undefined ? `<span>доход ${money(profit, true)}</span>` : "";
           return `<div class="watch-match">
             <div>
               <b>${escapeHtml(m.title || "Лот")}</b>
@@ -3019,7 +3019,7 @@
     const lines = [
       `${deal.config || listing.title || "Телефон"} — ${money(listing.price)}`,
       deal.adjusted_market || deal.market_base ? `Рынок: ${money(deal.adjusted_market || deal.market_base)}` : "",
-      `Маржа: ${money(deal.profit, true)} · ROI ${percent(deal.roi, 1)}`,
+      `Доход: ${money(deal.profit, true)} · ROI ${percent(deal.roi, 1)}`,
       listing.city ? `Город: ${listing.city}` : "",
       listing.url ? `Объявление: ${listing.url}` : "",
       `FlipScope: ${location.origin}/`,
