@@ -2811,11 +2811,28 @@
   }
 
   function updateCabinetBadge() {
-    const badge = $("#cabinet-count");
-    if (!badge) return;
     const count = isLoggedIn() ? Number(cabinet.summary?.active || 0) : 0;
-    badge.textContent = String(count);
-    badge.classList.toggle("hidden", !count);
+    ["#cabinet-count", "#cabinet-count-mobile"].forEach((selector) => {
+      const badge = $(selector);
+      if (!badge) return;
+      badge.textContent = String(count);
+      badge.classList.toggle("hidden", !count);
+    });
+  }
+
+  function syncJournalFormVisibility(open) {
+    const form = $("#journal-form");
+    const btn = $("#journal-add-btn");
+    if (!form || !btn) return;
+    const mobile = window.matchMedia("(max-width: 700px)").matches;
+    btn.classList.toggle("hidden", !mobile);
+    if (!mobile) {
+      form.classList.remove("hidden");
+      return;
+    }
+    const isOpen = open === undefined ? !form.classList.contains("hidden") : Boolean(open);
+    form.classList.toggle("hidden", !isOpen);
+    btn.textContent = isOpen ? "Свернуть форму" : "+ Добавить сделку";
   }
 
   async function loadCabinet() {
@@ -2864,6 +2881,7 @@
   function openCabinet(tab) {
     cabinet.tab = tab === "watch" ? "watch" : "deals";
     renderCabinet();
+    if (cabinet.tab === "deals") syncJournalFormVisibility(Boolean($("#journal-id")?.value));
     openDialog($("#cabinet-modal"));
     if (isLoggedIn()) loadCabinet();
   }
@@ -2882,6 +2900,7 @@
     if (submit) submit.textContent = "Добавить сделку";
     $("#journal-cancel")?.classList.add("hidden");
     setFormError("journal-error", "");
+    syncJournalFormVisibility(false);
   }
 
   function fillJournalForm(item) {
@@ -2898,6 +2917,8 @@
     if (submit) submit.textContent = "Сохранить изменения";
     $("#journal-cancel")?.classList.remove("hidden");
     setFormError("journal-error", "");
+    syncJournalFormVisibility(true);
+    setTimeout(() => $("#journal-form")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
   }
 
   async function handleJournalSubmit(event) {
@@ -3156,7 +3177,7 @@
       const response = await apiFetch("/api/usage");
       const data = await response.json();
       if (data.usage) state.usage = data.usage;
-      // Сессию завершили (вход с другого устройства или отзыв кода) — чистим локальный токен.
+      // Сессия завершена (истёк лимит устройств или код отозван) — чистим локальный токен.
       if (sessionToken() && !data.usage?.account) setSessionToken("");
       if (data.sources && typeof data.sources === "object") {
         state.sources = {
@@ -3258,6 +3279,17 @@
       if (cabinetTabBtn) {
         cabinet.tab = cabinetTabBtn.dataset.cabinetTab === "watch" ? "watch" : "deals";
         renderCabinet();
+        if (cabinet.tab === "deals") syncJournalFormVisibility(Boolean($("#journal-id")?.value));
+        return;
+      }
+      if (event.target.closest("#journal-add-btn")) {
+        const form = $("#journal-form");
+        if (form && form.classList.contains("hidden")) {
+          syncJournalFormVisibility(true);
+          $("#journal-title")?.focus();
+        } else {
+          resetJournalForm();
+        }
         return;
       }
       if (event.target.closest("#cabinet-login-btn")) {

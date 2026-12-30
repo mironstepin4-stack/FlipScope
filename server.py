@@ -133,7 +133,7 @@ COOKIE_NAME = "fs_uid"
 COOKIE_MAX_AGE = 60 * 60 * 24 * 365
 SESSION_COOKIE = "fs_session"
 SESSION_MAX_AGE = 60 * 60 * 24 * 365
-MAX_DEVICES = max(1, min(10, int(os.environ.get("FLIPSCOPE_MAX_DEVICES", "1"))))
+MAX_DEVICES = max(1, min(10, int(os.environ.get("FLIPSCOPE_MAX_DEVICES", "5"))))
 
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("model/gltf-binary", ".glb")
@@ -455,7 +455,7 @@ class AccountsStore:
             self._save()
 
     def add_device(self, account_id: str, token: str, user_agent: str = "") -> bool:
-        """Привязывает новую сессию; лишние устройства отключаются (FLIPSCOPE_MAX_DEVICES, по умолчанию 1)."""
+        """Привязывает новую сессию; лишние устройства отключаются (FLIPSCOPE_MAX_DEVICES, по умолчанию 5)."""
         if not account_id or not token:
             return False
         with self._lock:

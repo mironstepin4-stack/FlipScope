@@ -38,6 +38,10 @@
           <button type="button" data-open-about>Как считаем</button>
         </nav>
         <div class="header-actions">
+          <button class="mobile-cabinet-btn" id="mobile-cabinet-btn" type="button" data-open-cabinet aria-label="Мои сделки и наблюдение" title="Мои сделки и наблюдение">
+            <svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-trending-up"></use></svg>
+            <span class="mobile-cabinet-count hidden" id="cabinet-count-mobile">0</span>
+          </button>
           <button class="profile-button" id="profile-button" type="button" title="Профиль и подписка" aria-label="Профиль и подписка">
             <span class="profile-avatar" id="profile-avatar">Г</span>
             <span class="profile-label">Профиль</span>
@@ -666,7 +670,7 @@
 
         <div class="profile-key-box profile-panel" id="profile-login-panel">
           <div class="order-title">Вход в аккаунт</div>
-          <p class="profile-key-hint">Уже есть аккаунт? Введи логин и пароль. Подписка хранится в аккаунте, поэтому доступ работает с любого устройства. Один аккаунт — одно активное устройство: новый вход завершает старую сессию.</p>
+          <p class="profile-key-hint">Уже есть аккаунт? Введи логин и пароль. Подписка хранится в аккаунте, поэтому войти можно сразу на телефоне и на компьютере — до 5 устройств одновременно.</p>
           <form class="profile-auth-form profile-form-stack" id="account-login-form" novalidate>
             <label class="auth-field"><span>Логин</span>
               <input id="profile-login-name" maxlength="32" placeholder="Например, ivan_phones" aria-label="Логин аккаунта" autocomplete="username" />
@@ -741,7 +745,7 @@
           <button type="button" class="btn btn-ghost" id="profile-buy-btn">Оформить подписку</button>
           <button type="button" class="btn btn-ghost" data-close="profile-modal">Закрыть</button>
         </div>
-        <div class="paywall-fineprint"><span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span><span>Подписка привязана к аккаунту (логин и пароль): не потеряется при очистке cookies, а код нельзя передать другому человеку. Максимум одно активное устройство на аккаунт. Оплата — напрямую владельцу на карту.</span></div>
+        <div class="paywall-fineprint"><span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span><span>Подписка привязана к аккаунту (логин и пароль): не потеряется при очистке cookies, а код нельзя передать другому человеку. Один аккаунт работает сразу на телефоне и компьютере — до 5 устройств. Оплата — напрямую владельцу на карту.</span></div>
       </div>
     </dialog>
 
@@ -775,6 +779,8 @@
               <div><small>Заработано</small><b id="js-profit" class="good">0 ₽</b></div>
               <div><small>Вложено в активные</small><b id="js-invested">0 ₽</b></div>
             </div>
+
+            <button type="button" class="btn btn-lime journal-add-btn" id="journal-add-btn">+ Добавить сделку</button>
 
             <form class="journal-form" id="journal-form" novalidate>
               <input type="hidden" id="journal-id" />
@@ -883,7 +889,7 @@
         </div>
         <p class="modal-intro">FlipScope — прототип инструмента для перекупов смартфонами. Он сравнивает одинаковые модели и конфигурации, оценивает возможную цену перепродажи, расходы, доход и простые признаки риска.</p>
         <div class="about-grid">
-          <div class="about-box"><b>5 поисков бесплатно</b><span>Лимит гостя хранится по анонимному cookie. Подписка привязана к аккаунту (логин и пароль): код активируется один раз, передать его другому нельзя, а вход с нового устройства завершает старую сессию (одно активное устройство на аккаунт).</span></div>
+          <div class="about-box"><b>5 поисков бесплатно</b><span>Лимит гостя хранится по анонимному cookie. Подписка привязана к аккаунту (логин и пароль): код активируется один раз, передать его другому нельзя, аккаунтом можно пользоваться с телефона и компьютера одновременно (до 5 устройств).</span></div>
           <div class="about-box"><b>Данные и Авито</b><span>Вкладка «Авито live» — б/у телефоны 2020–2026 годов по всем городам: флагманы и субфлагманы Apple, Samsung, Xiaomi/Redmi/Poco, Vivo, OPPO, OnePlus, Realme, Honor, Google Pixel, Nothing, Huawei. Фото до 4 штук на лот берутся из карточек Авито. Новые аппараты и магазинные «запечатанные» лоты отфильтровываются. Монитор <b>monitor.py</b> умеет обновлять базу по расписанию и формировать сигналы. Демо-лоты синтетические.</span></div>
           <div class="about-box"><b>Что даёт подписка</b><span>Безлимитные поиски, сравнение до 4 вариантов одного телефона (цена, состояние, продавец, доставка, вложения), топ возможностей «Где заработать сегодня» с фильтром по бюджету и город, чек-лист осмотра при встрече с заметками и готовое сообщение для торга. Оплата — напрямую владельцу на карту; код привязывается к аккаунту.</span></div>
           <div class="about-box"><b>Не гарантия прибыли</b><span>Скоринг — ориентир по заложенным правилам. Проверяй IMEI, iCloud/Google-блокировки, состояние экрана, камер и Face ID лично до оплаты.</span></div>

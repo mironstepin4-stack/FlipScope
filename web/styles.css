@@ -2042,3 +2042,42 @@ body.lightbox-open { overflow: hidden; }
 }
 
 @keyframes sheet-in { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
+
+
+/* ==========================================================================
+   v1.3.2: вход с нескольких устройств, кабинет в мобильной шапке,
+   сворачиваемая форма сделки и горизонтальная лента моделей на телефоне
+   ========================================================================== */
+.mobile-cabinet-btn { display: none; }
+.journal-add-btn { display: none; width: 100%; margin-bottom: 10px; }
+
+@media (max-width: 1199px) {
+  .mobile-cabinet-btn {
+    position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 38px; height: 38px; color: var(--text); background: rgba(255, 255, 255, .035);
+    border: 1px solid rgba(255, 255, 255, .085); border-radius: 999px; cursor: pointer;
+    transition: border-color .2s, color .2s, background .2s;
+  }
+  .mobile-cabinet-btn:hover { color: var(--lime); border-color: rgba(196, 238, 105, .35); background: rgba(196, 238, 105, .06); }
+  .mobile-cabinet-btn .ic { width: 18px; height: 18px; vertical-align: 0; }
+  .mobile-cabinet-count {
+    position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; color: #141a08; background: var(--lime);
+    border-radius: 8px; font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (max-width: 700px) {
+  .mobile-cabinet-btn { width: 36px; height: 36px; }
+  .journal-add-btn { display: inline-flex; min-height: 40px; }
+
+  /* Модели — горизонтальная лента карточек */
+  .models-grid {
+    display: flex; gap: 10px; overflow-x: auto; margin: 0 -14px; padding: 2px 14px 10px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
+  }
+  .models-grid::-webkit-scrollbar { display: none; }
+  .model-card { flex: 0 0 248px; min-height: 92px; scroll-snap-align: start; }
+  .model-card .model-arrow { right: 9px; bottom: 8px; }
+  .strip-head { margin-bottom: 8px; }
+}
