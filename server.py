@@ -7,6 +7,7 @@ import hmac
 import json
 import mimetypes
 import os
+import pickle
 import re
 import secrets
 import shutil
@@ -23,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from phone_hunter.models import Listing
 from phone_hunter.normalize import extract_flags, parse_phone
-from phone_hunter.scoring import Settings, analyze_listings
+from phone_hunter.scoring import Deal, Settings, analyze_listings
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
@@ -40,6 +41,8 @@ if DATA_DIR != SOURCE_DATA_DIR.resolve():
         "alert_state.json",
         "queries.txt",
         "settings.json",
+        "deals_cache.pkl",
+        "catalog_cache.json",
     ):
         _seed_src = SOURCE_DATA_DIR / _seed_name
         _seed_dst = DATA_DIR / _seed_name
@@ -56,6 +59,8 @@ ALERT_STATE_FILE = DATA_DIR / "alert_state.json"
 CODES_FILE = DATA_DIR / "activation_codes.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 ACCOUNTS_FILE = DATA_DIR / "accounts.json"
+DEALS_CACHE_FILE = DATA_DIR / "deals_cache.pkl"
+CATALOG_CACHE_FILE = DATA_DIR / "catalog_cache.json"
 
 
 def _load_dotenv(path: Path) -> None:
@@ -744,6 +749,18 @@ def _catalog_base() -> dict:
         if cache_key is not None and _CATALOG_CACHE["key"] == cache_key and _CATALOG_CACHE["data"]:
             return _CATALOG_CACHE["data"]
 
+    sha = _live_sha()
+    if sha and CATALOG_CACHE_FILE.is_file():
+        try:
+            cached_doc = json.loads(CATALOG_CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(cached_doc, dict) and cached_doc.get("live_sha") == sha and isinstance(cached_doc.get("data"), dict):
+                with _CATALOG_LOCK:
+                    _CATALOG_CACHE["key"] = cache_key
+                    _CATALOG_CACHE["data"] = cached_doc["data"]
+                return cached_doc["data"]
+        except (OSError, json.JSONDecodeError):
+            pass
+
     rows = _load_live_rows()
     groups: dict[str, dict] = {}
     brands: dict[str, int] = {}
@@ -819,6 +836,13 @@ def _catalog_base() -> dict:
         "brands": [{"name": name, "count": count} for name, count in sorted(brands.items(), key=lambda kv: -kv[1])],
         "models": items,
     }
+    if sha:
+        try:
+            tmp = CATALOG_CACHE_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"live_sha": sha, "data": data}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(CATALOG_CACHE_FILE)
+        except OSError:
+            pass
     with _CATALOG_LOCK:
         _CATALOG_CACHE["key"] = cache_key
         _CATALOG_CACHE["data"] = data
@@ -1058,24 +1082,93 @@ def _load_live_rows() -> list[dict]:
 
 
 _DEALS_LOCK = threading.Lock()
-_DEALS_CACHE: dict = {"key": None, "deals": None}
+_DEALS_CACHE: dict = {"key": None, "deals": None, "sha": ""}
+_SHA_LOCK = threading.Lock()
+_SHA_CACHE: dict = {"key": None, "sha": ""}
+
+
+def _live_file_key() -> tuple[int, int] | None:
+    try:
+        stat = LIVE_FILE.stat()
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+def _live_sha() -> str:
+    """SHA-256 файла живой базы — ключ для дисковых кэшей разбора и каталога."""
+    key = _live_file_key()
+    if key is None:
+        return ""
+    with _SHA_LOCK:
+        if _SHA_CACHE["key"] == key and _SHA_CACHE["sha"]:
+            return _SHA_CACHE["sha"]
+    digest = hashlib.sha256()
+    try:
+        with LIVE_FILE.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return ""
+    sha = digest.hexdigest()
+    with _SHA_LOCK:
+        _SHA_CACHE["key"] = key
+        _SHA_CACHE["sha"] = sha
+    return sha
+
+
+def _load_deals_disk_cache(sha: str) -> list | None:
+    if not sha or not DEALS_CACHE_FILE.is_file():
+        return None
+    try:
+        with DEALS_CACHE_FILE.open("rb") as fh:
+            doc = pickle.load(fh)
+    except Exception:
+        return None
+    if not isinstance(doc, dict) or doc.get("live_sha") != sha or not isinstance(doc.get("deals"), list):
+        return None
+    deals = doc["deals"]
+    if deals and not isinstance(deals[0], Deal):
+        return None
+    return deals
+
+
+def _save_deals_disk_cache(sha: str, deals: list) -> None:
+    if not sha:
+        return
+    try:
+        tmp = DEALS_CACHE_FILE.with_suffix(".tmp")
+        with tmp.open("wb") as fh:
+            pickle.dump({"live_sha": sha, "version": 1, "deals": deals}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        tmp.replace(DEALS_CACHE_FILE)
+    except OSError:
+        pass
 
 
 def _live_deals() -> list:
-    """Разбор всей живой базы с кэшем по mtime/размеру файла: поиск, сравнение и топ не пересчитывают базу заново."""
-    try:
-        stat = LIVE_FILE.stat()
-        cache_key = (stat.st_mtime_ns, stat.st_size)
-    except OSError:
+    """Разбор всей живой базы: память + дисковый кэш по SHA-256 файла базы.
+
+    На медленном хостинге первый разбор 18 000 лотов занимает десятки секунд,
+    поэтому результат сохраняется в data/deals_cache.json и переживает перезапуск.
+    """
+    cache_key = _live_file_key()
+    if cache_key is None:
         return []
     with _DEALS_LOCK:
         if _DEALS_CACHE["key"] == cache_key and _DEALS_CACHE["deals"] is not None:
             return _DEALS_CACHE["deals"]
+    sha = _live_sha()
+    cached = _load_deals_disk_cache(sha)
+    if cached is not None:
+        with _DEALS_LOCK:
+            _DEALS_CACHE.update({"key": cache_key, "deals": cached, "sha": sha})
+        return cached
     rows = _load_live_rows()
     deals = analyze_listings([Listing.from_dict(row) for row in rows], Settings()) if rows else []
+    if deals:
+        _save_deals_disk_cache(sha, deals)
     with _DEALS_LOCK:
-        _DEALS_CACHE["key"] = cache_key
-        _DEALS_CACHE["deals"] = deals
+        _DEALS_CACHE.update({"key": cache_key, "deals": deals, "sha": sha})
     return deals
 
 
