@@ -6,7 +6,7 @@
   <title>FlipScope — переход на полную версию</title>
   <script>
     (function () {
-      var base = "https://demurely-mint-sabertooth.cloudpub.ru";
+      var base = "https://flipscope-vaakuum.msk1.amvera.tech";
       var path = location.pathname.replace(/^\/FlipScope(?=\/|$)/, "") || "/";
       location.replace(base + path + location.search + location.hash);
     })();
@@ -21,11 +21,11 @@
 <body>
   <div class="box">
     <p>Перенаправляем на полную версию FlipScope…</p>
-    <p><a id="go" href="https://demurely-mint-sabertooth.cloudpub.ru/">Открыть полную версию →</a></p>
-    <p style="font-size:11px;color:#6f7480">Резерв: <a href="https://web-production-dd193a3a.up.railway.app/">Railway</a></p>
+    <p><a id="go" href="https://flipscope-vaakuum.msk1.amvera.tech/">Открыть полную версию →</a></p>
+    <p style="font-size:11px;color:#6f7480">Резерв: <a href="https://demurely-mint-sabertooth.cloudpub.ru/">CloudPub</a> · <a href="https://web-production-dd193a3a.up.railway.app/">Railway (VPN)</a></p>
   </div>
   <script>
-    document.getElementById("go").href = "https://demurely-mint-sabertooth.cloudpub.ru" + (location.pathname.replace(/^\/FlipScope(?=\/|$)/, "") || "/") + location.search + location.hash;
+    document.getElementById("go").href = "https://flipscope-vaakuum.msk1.amvera.tech" + (location.pathname.replace(/^\/FlipScope(?=\/|$)/, "") || "/") + location.search + location.hash;
   </script>
 </body>
 </html>
