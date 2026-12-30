@@ -331,6 +331,11 @@ class AccountsStore:
                 return account
         return None
 
+    def has_login(self, login: str) -> bool:
+        login_lower = str(login or "").strip().lower()
+        with self._lock:
+            return self._find_by_login(login_lower) is not None
+
     def authenticate(self, login: str, password: str) -> str | None:
         login_lower = str(login or "").strip().lower()
         with self._lock:
@@ -2587,6 +2592,9 @@ class AppHandler(BaseHTTPRequestHandler):
                             elif validation_error:
                                 result = {"error": validation_error}
                                 status = 400
+                            elif payload.get("register") and ACCOUNTS.has_login(login_clean):
+                                result = {"error": "Этот логин уже занят. Войди в аккаунт или придумай другой логин."}
+                                status = 409
                             else:
                                 throttle_key = f"activate:{ip}:{login_clean.lower()}"
                                 if _auth_blocked(throttle_key):

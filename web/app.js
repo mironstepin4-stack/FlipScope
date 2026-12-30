@@ -73,6 +73,7 @@
     loading: false,
     pendingQuery: null,
     resultFilters: { ...RESULT_FILTERS_DEFAULT },
+    profileTab: "login",
   };
 
   const STORAGE_CITY = "flipscope.city.v1";
@@ -854,7 +855,16 @@
     $("#profile-avatar").textContent = subscribed ? "★" : revoked ? "!" : "Г";
     $("#profile-status-badge").textContent = subscribed ? "ВЫ В ПЛЮСЕ" : revoked ? "ПОДПИСКА ОТОЗВАНА" : "БЕЗ ПОДПИСКИ";
     $("#profile-status-icon").textContent = subscribed ? "✓" : revoked ? "!" : "○";
-    $("#profile-title").innerHTML = subscribed ? "Вы в подписке<span>.</span>" : revoked ? "Подписка отозвана<span>.</span>" : "Профиль<span>.</span>";
+    const titleEl = $("#profile-title");
+    if (titleEl) {
+      titleEl.innerHTML = subscribed
+        ? "Вы в подписке<span>.</span>"
+        : revoked
+          ? "Подписка отозвана<span>.</span>"
+          : loggedIn
+            ? "Профиль<span>.</span>"
+            : "Вход и регистрация<span>.</span>";
+    }
     const profileContact = orderContact(subscribed ? 90 : 30);
     const profileContactBtn = $("#profile-contact-btn");
     if (profileContactBtn) {
@@ -867,26 +877,32 @@
     }
 
     // Аккаунт и защита подписки
+    const profileLabel = $(".profile-label");
+    if (profileLabel) profileLabel.textContent = loggedIn ? "Профиль" : "Войти";
+    if (button) {
+      button.title = loggedIn ? "Профиль и подписка" : "Войти в аккаунт или зарегистрироваться";
+      button.setAttribute("aria-label", loggedIn ? "Профиль и подписка" : "Войти в аккаунт или зарегистрироваться");
+    }
     const accountLabel = $("#profile-account-label");
     if (accountLabel) {
       accountLabel.textContent = loggedIn
-        ? `Аккаунт: ${account.login} · устройств ${account.devices ?? 1} из ${account.max_devices ?? 1}`
-        : "Гостевой доступ · подписка не привязана к аккаунту";
+        ? `Вы вошли: ${account.login} · устройств ${account.devices ?? 1} из ${account.max_devices ?? 1}`
+        : "Вы не вошли в аккаунт · гостевой доступ";
     }
     const accountBar = $("#profile-account-bar");
     if (accountBar) accountBar.classList.toggle("is-account", loggedIn);
     $("#profile-logout-btn")?.classList.toggle("hidden", !loggedIn);
-    $("#profile-auth-box")?.classList.toggle("hidden", loggedIn);
-    const loginInput = $("#profile-login-input");
-    const passInput = $("#profile-password-input");
-    if (loginInput) {
-      loginInput.classList.toggle("hidden", loggedIn);
-      if (loggedIn) loginInput.value = account.login;
-    }
-    if (passInput) {
-      passInput.classList.toggle("hidden", loggedIn);
-      if (loggedIn) passInput.value = "";
-    }
+    $("#profile-tabs")?.classList.toggle("hidden", loggedIn);
+    const tab = loggedIn ? "login" : (state.profileTab === "register" ? "register" : "login");
+    $$("#profile-tabs [data-profile-tab]").forEach((btn) => {
+      const active = btn.dataset.profileTab === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    $("#profile-login-panel")?.classList.toggle("hidden", loggedIn || tab !== "login");
+    $("#profile-register-panel")?.classList.toggle("hidden", loggedIn || tab !== "register");
+    $("#profile-renew-box")?.classList.toggle("hidden", !loggedIn);
+
     const keyTitle = $("#profile-key-title");
     const keyHint = $("#profile-key-hint");
     if (loggedIn && revoked) {
@@ -894,13 +910,7 @@
       if (keyHint) keyHint.textContent = `Подписка аккаунта ${account.login} отозвана владельцем. Новый код владельца восстановит доступ — просто введи его ниже, пароль не нужен. Если отзыв был ошибкой, напиши владельцу.`;
     } else if (loggedIn) {
       if (keyTitle) keyTitle.textContent = "Продлить подписку";
-      if (keyHint) keyHint.textContent = `Новый ключ владельца продлит подписку аккаунта ${account.login} от текущей даты окончания — пароль вводить не нужно. Для проверки подойдёт DEMO.`;
-    } else if (subscribed) {
-      if (keyTitle) keyTitle.textContent = "Привязать подписку к аккаунту";
-      if (keyHint) keyHint.textContent = "Сейчас подписка привязана только к этому браузеру. Введи свой код активации (тот, что дал владелец) и придумай логин с паролем — подписка перенесётся в аккаунт и не потеряется при очистке cookies или смене устройства. DEMO-доступ переносить не нужно.";
-    } else {
-      if (keyTitle) keyTitle.textContent = "Ключ активации подписки";
-      if (keyHint) keyHint.textContent = "Введи ключ владельца и придумай логин с паролем: логин 3–32 символа (латиница, цифры, _ . @ -), пароль от 6 символов. Код привяжется к аккаунту и сработает один раз. Если аккаунт уже есть — введи его логин и пароль, чтобы продлить подписку. Для проверки подойдёт DEMO.";
+      if (keyHint) keyHint.textContent = `Новый ключ владельца продлит подписку аккаунта ${account.login} от текущей даты окончания — пароль вводить не нужно. Код одноразовый и привязывается к этому аккаунту.`;
     }
 
     if (subscribed) {
@@ -939,14 +949,60 @@
     }
   }
 
-  function openProfile() {
+  function setFormError(id, message) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = message || "";
+    el.classList.toggle("hidden", !message);
+  }
+
+  function setAuthButtonLoading(button, loading, loadingText = "Подождите…") {
+    if (!button) return;
+    if (loading) {
+      if (!button.dataset.normalLabel) button.dataset.normalLabel = button.textContent;
+      button.textContent = loadingText;
+      button.disabled = true;
+    } else {
+      button.textContent = button.dataset.normalLabel || button.textContent;
+      button.disabled = false;
+    }
+  }
+
+  function setPasswordVisible(inputId, visible) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    input.type = visible ? "text" : "password";
+    const btn = document.querySelector(`[data-pass-toggle="${inputId}"]`);
+    if (btn) {
+      btn.classList.toggle("active", visible);
+      btn.setAttribute("aria-label", visible ? "Скрыть пароль" : "Показать пароль");
+      btn.title = visible ? "Скрыть пароль" : "Показать пароль";
+      btn.textContent = visible ? "Скрыть" : "Показать";
+    }
+  }
+
+  function setProfileTab(tab, options = {}) {
+    state.profileTab = tab === "register" ? "register" : "login";
+    renderProfile();
+    if (!options.keepError) {
+      setFormError("login-error", "");
+      setFormError("register-error", "");
+    }
+  }
+
+  function openProfile(tab) {
+    const loggedIn = Boolean(state.usage?.account?.login);
+    if (!loggedIn && (tab === "login" || tab === "register")) state.profileTab = tab;
+    if (!loggedIn && !state.profileTab) state.profileTab = "login";
+    setFormError("login-error", "");
+    setFormError("register-error", "");
+    setFormError("renew-error", "");
     renderProfile();
     openDialog($("#profile-modal"));
     setTimeout(() => {
-      const loggedIn = Boolean(state.usage?.account?.login);
-      if (loggedIn) $("#profile-code-input")?.focus();
-      else if ($("#profile-code-input")?.value.trim()) $("#profile-login-input")?.focus();
-      else $("#profile-code-input")?.focus();
+      if (loggedIn) $("#profile-code-input-renew")?.focus();
+      else if (state.profileTab === "register") $("#profile-code-input")?.focus();
+      else $("#profile-login-name")?.focus();
     }, 80);
   }
 
@@ -956,16 +1012,11 @@
       toast("Введи код активации или DEMO.");
       return;
     }
-    const body = { code };
-    if (options.fromProfile) {
-      body.login = $("#profile-login-input")?.value.trim() || "";
-      body.password = $("#profile-password-input")?.value || "";
-    }
     try {
       const response = await apiFetch("/api/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ code }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -973,9 +1024,11 @@
           closeDialog($("#paywall-modal"));
           const profileInput = $("#profile-code-input");
           if (profileInput) profileInput.value = code;
-          openProfile();
-          setTimeout(() => $("#profile-login-input")?.focus(), 90);
-          toast(data.error || "Введи логин и пароль, чтобы привязать код к аккаунту.");
+          openProfile("register");
+          setTimeout(() => {
+            setFormError("register-error", "Код сохранён. Осталось придумать логин и пароль — и аккаунт готов.");
+            $("#profile-login-input")?.focus();
+          }, 120);
           return;
         }
         throw new Error(data.error || "Не удалось активировать код");
@@ -984,8 +1037,6 @@
       state.usage = data.usage;
       state.justUsedIndex = -1;
       if (inputEl) inputEl.value = "";
-      const passField = $("#profile-password-input");
-      if (passField) passField.value = "";
       renderUsage();
       updatePaywall();
       renderProfile();
@@ -997,7 +1048,9 @@
           ? `Подписка перенесена в аккаунт ${login}. Войди с любого устройства — доступ сохранится.`
           : `Код активирован: ${data.plan || "подписка"}. Подписка привязана к аккаунту ${login}.`);
     } catch (error) {
-      toast(error.message || "Неверный код");
+      const message = error.message || "Неверный код";
+      if (options.fromProfile) setFormError("register-error", message);
+      toast(message);
       if (inputEl) inputEl.select();
     }
   }
@@ -1006,10 +1059,14 @@
     event.preventDefault();
     const login = $("#profile-login-name").value.trim();
     const password = $("#profile-login-pass").value;
+    setFormError("login-error", "");
     if (!login || !password) {
-      toast("Введи логин и пароль.");
+      setFormError("login-error", "Введи логин и пароль.");
+      (login ? $("#profile-login-pass") : $("#profile-login-name"))?.focus();
       return;
     }
+    const btn = $("#login-submit-btn");
+    setAuthButtonLoading(btn, true, "Входим…");
     try {
       const response = await apiFetch("/api/login", {
         method: "POST",
@@ -1021,14 +1078,131 @@
       if (data.session) setSessionToken(data.session);
       state.usage = data.usage;
       state.justUsedIndex = -1;
+      state.profileTab = "login";
       $("#profile-login-pass").value = "";
+      setFormError("login-error", "");
       renderUsage();
       updatePaywall();
       renderProfile();
       const name = data.usage?.account?.login || login;
-      toast(`Вы вошли как ${name}. ${data.usage?.subscribed ? "Подписка активна на этом устройстве." : data.usage?.revoked ? "Подписка отозвана владельцем." : "Подписка аккаунта не активна — продли её кодом."}`);
+      toast(`Вы вошли как ${name}. ${data.usage?.subscribed ? "Подписка активна." : data.usage?.revoked ? "Подписка отозвана владельцем." : "Подписка аккаунта не активна — продли её кодом."}`);
     } catch (error) {
-      toast(error.message || "Не удалось войти");
+      const message = error.message || "Не удалось войти";
+      setFormError("login-error", message);
+      toast(message);
+      $("#profile-login-pass")?.focus();
+    } finally {
+      setAuthButtonLoading(btn, false);
+    }
+  }
+
+  async function registerAccount(event) {
+    event.preventDefault();
+    const input = $("#profile-code-input");
+    const code = input?.value.trim() || "";
+    const login = $("#profile-login-input")?.value.trim() || "";
+    const password = $("#profile-password-input")?.value || "";
+    const password2 = $("#profile-password2-input")?.value || "";
+    setFormError("register-error", "");
+    if (!code) {
+      setFormError("register-error", "Введи код активации, который выдал владелец. Для проверки интерфейса можно ввести DEMO в окне подписки.");
+      input?.focus();
+      return;
+    }
+    if (/^demo$/i.test(code)) {
+      activateCodeValue("DEMO", input, { fromProfile: true });
+      return;
+    }
+    if (!/^[a-zA-Z0-9_.@-]{3,32}$/.test(login)) {
+      setFormError("register-error", "Логин: 3–32 символа, латиница, цифры и _ . @ -");
+      $("#profile-login-input")?.focus();
+      return;
+    }
+    if (password.length < 6 || password.length > 72) {
+      setFormError("register-error", "Пароль должен быть от 6 до 72 символов.");
+      $("#profile-password-input")?.focus();
+      return;
+    }
+    if (password !== password2) {
+      setFormError("register-error", "Пароли не совпадают — проверь повтор пароля.");
+      $("#profile-password2-input")?.focus();
+      return;
+    }
+    const btn = $("#register-submit-btn");
+    setAuthButtonLoading(btn, true, "Создаём аккаунт…");
+    try {
+      const response = await apiFetch("/api/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, login, password, register: true }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось создать аккаунт");
+      if (data.session) setSessionToken(data.session);
+      state.usage = data.usage;
+      state.justUsedIndex = -1;
+      state.profileTab = "login";
+      if (input) input.value = "";
+      ["#profile-login-input", "#profile-password-input", "#profile-password2-input", "#profile-login-pass"].forEach((selector) => {
+        const field = $(selector);
+        if (field) field.value = "";
+      });
+      const showPass = $("#profile-show-pass");
+      if (showPass?.checked) {
+        showPass.checked = false;
+        setPasswordVisible("profile-password-input", false);
+        setPasswordVisible("profile-password2-input", false);
+      }
+      setFormError("register-error", "");
+      renderUsage();
+      updatePaywall();
+      renderProfile();
+      const name = data.account?.login || login;
+      toast(`Аккаунт ${name} создан! Подписка активирована до ${data.usage?.subscribed_until ? formatDate(data.usage.subscribed_until) : "…"}.`);
+    } catch (error) {
+      const message = error.message || "Не удалось создать аккаунт";
+      setFormError("register-error", message);
+      toast(message);
+    } finally {
+      setAuthButtonLoading(btn, false);
+    }
+  }
+
+  async function renewSubscription(event) {
+    event.preventDefault();
+    const input = $("#profile-code-input-renew");
+    const code = input?.value.trim() || "";
+    setFormError("renew-error", "");
+    if (!code) {
+      setFormError("renew-error", "Введи код продления, который выдал владелец.");
+      input?.focus();
+      return;
+    }
+    const btn = $("#renew-submit-btn");
+    setAuthButtonLoading(btn, true, "Продлеваем…");
+    try {
+      const response = await apiFetch("/api/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось продлить подписку");
+      state.usage = data.usage;
+      state.justUsedIndex = -1;
+      if (input) input.value = "";
+      setFormError("renew-error", "");
+      renderUsage();
+      updatePaywall();
+      renderProfile();
+      const until = data.usage?.subscribed_until ? ` до ${formatDate(data.usage.subscribed_until)}` : "";
+      toast(`Подписка продлена${until}.`);
+    } catch (error) {
+      const message = error.message || "Не удалось продлить подписку";
+      setFormError("renew-error", message);
+      toast(message);
+    } finally {
+      setAuthButtonLoading(btn, false);
     }
   }
 
@@ -1039,6 +1213,12 @@
       setSessionToken("");
       if (data.usage) state.usage = data.usage;
       state.justUsedIndex = -1;
+      state.profileTab = "login";
+      ["#profile-login-pass", "#profile-login-input", "#profile-password-input", "#profile-password2-input", "#profile-code-input", "#profile-code-input-renew"].forEach((selector) => {
+        const field = $(selector);
+        if (field) field.value = "";
+      });
+      ["login-error", "register-error", "renew-error"].forEach((id) => setFormError(id, ""));
       renderUsage();
       updatePaywall();
       renderProfile();
@@ -1052,12 +1232,6 @@
     event.preventDefault();
     const input = $("#promo-input");
     activateCodeValue(input.value, input);
-  }
-
-  function activateProfileCode(event) {
-    event.preventDefault();
-    const input = $("#profile-code-input");
-    activateCodeValue(input.value, input, { fromProfile: true });
   }
 
   // --- ПОИСК ---------------------------------------------------------------
@@ -2052,7 +2226,9 @@
       const response = await apiFetch(`/api/opportunities?${params.toString()}`);
       const data = await response.json().catch(() => ({}));
       if (response.status === 403) {
-        handleProGate(data);
+        // Если пользователь уже вышел из аккаунта, пока запрос был в пути, не открываем
+        // окно подписки поверх формы входа/регистрации.
+        if (isPro()) handleProGate(data);
         return;
       }
       if (!response.ok) throw new Error(data.error || "Не удалось загрузить возможности");
@@ -2125,7 +2301,7 @@
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 403) {
-        handleProGate(data);
+        if (isPro()) handleProGate(data);
         return;
       }
       if (!response.ok) throw new Error(data.error || "Не удалось сравнить варианты");
@@ -2654,8 +2830,29 @@
         else toast("Сравнение вариантов доступно по подписке — открой PRO-инструменты.");
         return;
       }
+      const profileTabBtn = event.target.closest("[data-profile-tab]");
+      if (profileTabBtn) {
+        const tab = profileTabBtn.dataset.profileTab === "register" ? "register" : "login";
+        setProfileTab(tab);
+        setTimeout(() => (tab === "register" ? $("#profile-code-input") : $("#profile-login-name"))?.focus(), 0);
+        return;
+      }
+      const openProfileTab = event.target.closest("[data-open-profile-tab]");
+      if (openProfileTab) {
+        closeDialog($("#paywall-modal"));
+        openProfile(openProfileTab.dataset.openProfileTab);
+        return;
+      }
+      const passToggle = event.target.closest("[data-pass-toggle]");
+      if (passToggle) {
+        const inputId = passToggle.dataset.passToggle;
+        const field = document.getElementById(inputId);
+        if (field) setPasswordVisible(inputId, field.type === "password");
+        return;
+      }
       const paywallOpenBtn = event.target.closest("[data-open-paywall]");
       if (paywallOpenBtn) {
+        if ($("#profile-modal")?.open) closeDialog($("#profile-modal"));
         openPaywall();
         return;
       }
@@ -2891,10 +3088,21 @@
     $("#exchange-details").addEventListener("toggle", (event) => {
       if (event.target.open) $("#ex-give").focus({ preventScroll: true });
     });
-    $("#profile-button").addEventListener("click", openProfile);
-    $("#profile-code-form").addEventListener("submit", activateProfileCode);
+    $("#profile-button").addEventListener("click", () => openProfile());
+    $("#profile-code-form").addEventListener("submit", registerAccount);
     $("#account-login-form").addEventListener("submit", loginAccount);
+    $("#profile-renew-form").addEventListener("submit", renewSubscription);
     $("#profile-logout-btn").addEventListener("click", logoutAccount);
+    $("#profile-show-pass").addEventListener("change", (event) => {
+      const show = Boolean(event.target.checked);
+      setPasswordVisible("profile-password-input", show);
+      setPasswordVisible("profile-password2-input", show);
+    });
+    $("#profile-modal").addEventListener("input", (event) => {
+      if (event.target.closest("#account-login-form")) setFormError("login-error", "");
+      else if (event.target.closest("#profile-code-form")) setFormError("register-error", "");
+      else if (event.target.closest("#profile-renew-form")) setFormError("renew-error", "");
+    });
     $("#profile-buy-btn").addEventListener("click", () => {
       closeDialog($("#profile-modal"));
       openPaywall();

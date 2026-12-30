@@ -611,6 +611,12 @@
           <input id="promo-input" name="promo" maxlength="40" placeholder="Код активации или DEMO" aria-label="Код активации" />
           <button type="submit" class="btn btn-ghost">Активировать</button>
         </form>
+        <div class="paywall-auth-links">
+          <span>Уже есть аккаунт?</span>
+          <button type="button" class="link-btn" data-open-profile-tab="login">Войти</button>
+          <span>·</span>
+          <button type="button" class="link-btn" data-open-profile-tab="register">Регистрация по коду</button>
+        </div>
 
         <div class="paywall-fineprint"><span class="note-i">i</span><span>Оплата идёт напрямую владельцу на карту, сайт не списывает деньги сам. Код привязывается к аккаунту (логин и пароль) и срабатывает один раз. Для проверки интерфейса можно ввести <b>DEMO</b>.</span></div>
       </div>
@@ -648,25 +654,80 @@
           <button type="button" class="profile-logout-btn hidden" id="profile-logout-btn">Выйти из аккаунта</button>
         </div>
 
-        <div class="profile-key-box profile-auth-box hidden" id="profile-auth-box">
-          <div class="order-title">Вход в аккаунт</div>
-          <p class="profile-key-hint">Подписка привязана к аккаунту, а не к браузеру: войди с телефона или другого компьютера — доступ сохранится. Один аккаунт — одно активное устройство, новый вход завершает старую сессию.</p>
-          <form class="profile-auth-form" id="account-login-form" novalidate>
-            <input id="profile-login-name" maxlength="32" placeholder="Логин" aria-label="Логин аккаунта" autocomplete="username" />
-            <input id="profile-login-pass" type="password" maxlength="72" placeholder="Пароль" aria-label="Пароль аккаунта" autocomplete="current-password" />
-            <button type="submit" class="btn btn-ghost">Войти</button>
-          </form>
+        <div class="profile-tabs" id="profile-tabs" role="tablist" aria-label="Вход или регистрация">
+          <button type="button" role="tab" id="profile-tab-login" class="profile-tab active" data-profile-tab="login" aria-selected="true">Вход</button>
+          <button type="button" role="tab" id="profile-tab-register" class="profile-tab" data-profile-tab="register" aria-selected="false">Регистрация по коду</button>
         </div>
 
-        <div class="profile-key-box">
-          <div class="order-title" id="profile-key-title">Ключ активации подписки</div>
-          <p class="profile-key-hint" id="profile-key-hint">Введи ключ, который выдал владелец после оплаты. Для проверки подойдёт DEMO.</p>
-          <form class="promo-form profile-activate-form" id="profile-code-form" novalidate>
-            <input id="profile-code-input" maxlength="40" placeholder="FS-XXXX-XXXX" aria-label="Ключ активации подписки" autocomplete="off" />
-            <input id="profile-login-input" class="hidden" maxlength="32" placeholder="Логин (3–32 символа)" aria-label="Логин для подписки" autocomplete="username" />
-            <input id="profile-password-input" class="hidden" type="password" maxlength="72" placeholder="Пароль (от 6 символов)" aria-label="Пароль для подписки" autocomplete="new-password" />
-            <button type="submit" class="btn btn-lime">Активировать</button>
+        <div class="profile-key-box profile-panel" id="profile-login-panel">
+          <div class="order-title">Вход в аккаунт</div>
+          <p class="profile-key-hint">Уже есть аккаунт? Введи логин и пароль. Подписка хранится в аккаунте, поэтому доступ работает с любого устройства. Один аккаунт — одно активное устройство: новый вход завершает старую сессию.</p>
+          <form class="profile-auth-form profile-form-stack" id="account-login-form" novalidate>
+            <label class="auth-field"><span>Логин</span>
+              <input id="profile-login-name" maxlength="32" placeholder="Например, ivan_phones" aria-label="Логин аккаунта" autocomplete="username" />
+            </label>
+            <label class="auth-field"><span>Пароль</span>
+              <span class="pass-wrap">
+                <input id="profile-login-pass" type="password" maxlength="72" placeholder="Твой пароль" aria-label="Пароль аккаунта" autocomplete="current-password" />
+                <button type="button" class="pass-toggle" data-pass-toggle="profile-login-pass" aria-label="Показать пароль" title="Показать пароль">👁</button>
+              </span>
+            </label>
+            <div class="form-error hidden" id="login-error" role="alert"></div>
+            <button type="submit" class="btn btn-lime auth-submit" id="login-submit-btn">Войти в аккаунт</button>
           </form>
+          <div class="auth-alt">
+            <span>Нет аккаунта?</span>
+            <button type="button" class="link-btn" data-profile-tab="register">Зарегистрироваться по коду →</button>
+          </div>
+          <div class="auth-alt">
+            <button type="button" class="link-btn" data-open-paywall>Забыли пароль? Напишите владельцу</button>
+          </div>
+        </div>
+
+        <div class="profile-key-box profile-panel hidden" id="profile-register-panel">
+          <div class="order-title">Регистрация по коду подписки</div>
+          <p class="profile-key-hint">Код активации выдаёт владелец после оплаты (30 или 90 дней). Введи код и придумай логин с паролем — аккаунт создастся сразу, а подписка привяжется к нему навсегда. Для проверки интерфейса подойдёт <b>DEMO</b> без регистрации.</p>
+          <form class="profile-auth-form profile-form-stack" id="profile-code-form" novalidate>
+            <label class="auth-field"><span>Код активации</span>
+              <input id="profile-code-input" maxlength="40" placeholder="FS-XXXX-XXXX" aria-label="Ключ активации подписки" autocomplete="off" />
+            </label>
+            <label class="auth-field"><span>Логин <small>3–32 символа: латиница, цифры, _ . @ -</small></span>
+              <input id="profile-login-input" maxlength="32" placeholder="Например, ivan_phones" aria-label="Логин для регистрации" autocomplete="username" />
+            </label>
+            <label class="auth-field"><span>Пароль <small>от 6 символов</small></span>
+              <span class="pass-wrap">
+                <input id="profile-password-input" type="password" maxlength="72" placeholder="Придумай пароль" aria-label="Пароль для регистрации" autocomplete="new-password" />
+                <button type="button" class="pass-toggle" data-pass-toggle="profile-password-input" aria-label="Показать пароль" title="Показать пароль">👁</button>
+              </span>
+            </label>
+            <label class="auth-field"><span>Повтор пароля</span>
+              <span class="pass-wrap">
+                <input id="profile-password2-input" type="password" maxlength="72" placeholder="Повтори пароль" aria-label="Повтор пароля" autocomplete="new-password" />
+                <button type="button" class="pass-toggle" data-pass-toggle="profile-password2-input" aria-label="Показать пароль" title="Показать пароль">👁</button>
+              </span>
+            </label>
+            <label class="auth-check"><input type="checkbox" id="profile-show-pass" /> <span>Показать пароли</span></label>
+            <div class="form-error hidden" id="register-error" role="alert"></div>
+            <button type="submit" class="btn btn-lime auth-submit" id="register-submit-btn">Создать аккаунт и активировать</button>
+          </form>
+          <div class="auth-alt">
+            <span>Уже есть аккаунт?</span>
+            <button type="button" class="link-btn" data-profile-tab="login">Войти →</button>
+          </div>
+          <div class="auth-alt">
+            <span>Нужен код?</span>
+            <button type="button" class="link-btn" data-open-paywall>Оформить подписку у владельца →</button>
+          </div>
+        </div>
+
+        <div class="profile-key-box hidden" id="profile-renew-box">
+          <div class="order-title" id="profile-key-title">Продлить подписку</div>
+          <p class="profile-key-hint" id="profile-key-hint">Новый ключ владельца продлит подписку аккаунта от текущей даты окончания — пароль вводить не нужно.</p>
+          <form class="promo-form profile-activate-form" id="profile-renew-form" novalidate>
+            <input id="profile-code-input-renew" maxlength="40" placeholder="FS-XXXX-XXXX" aria-label="Ключ для продления подписки" autocomplete="off" />
+            <button type="submit" class="btn btn-lime" id="renew-submit-btn">Продлить</button>
+          </form>
+          <div class="form-error hidden" id="renew-error" role="alert"></div>
         </div>
 
         <div class="profile-actions">

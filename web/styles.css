@@ -1477,3 +1477,35 @@ body.lightbox-open { overflow: hidden; }
   .catalog-subtools .catalog-fav-toggle { flex: 1 1 auto; }
   .catalog-subtools .catalog-reset-btn { flex: 1 1 auto; }
 }
+
+/* ==========================================================================
+   Понятные вход и регистрация по коду в профиле
+   ========================================================================== */
+.profile-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 12px; padding: 4px; background: #090a0e; border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; }
+.profile-tab { min-height: 38px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: #8b8f9c; font-size: 11px; font-weight: 700; cursor: pointer; transition: color .2s, background .2s; }
+.profile-tab:hover { color: #fff; }
+.profile-tab.active { color: #141a08; background: var(--lime); }
+.profile-panel { margin-top: 10px; }
+.profile-form-stack { flex-direction: column; align-items: stretch; gap: 9px; margin-top: 10px; }
+.auth-field { display: flex; flex-direction: column; gap: 5px; color: #b9bdc7; font-size: 10px; font-weight: 600; }
+.auth-field > span:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.auth-field small { color: #6f7480; font-size: 9px; font-weight: 400; }
+.profile-form-stack .auth-field input { flex: none; width: 100%; min-height: 40px; padding: 0 12px; }
+.pass-wrap { position: relative; display: flex; align-items: center; }
+.pass-wrap input { padding-right: 74px !important; }
+.pass-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: 28px; padding: 0 8px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 7px; background: rgba(255, 255, 255, .04); color: #aeb2bd; font-size: 9px; font-weight: 700; cursor: pointer; }
+.pass-toggle:hover, .pass-toggle.active { color: var(--lime); border-color: rgba(196, 238, 105, .35); }
+.auth-check { display: inline-flex; align-items: center; gap: 6px; color: #9da1ad; font-size: 10px; cursor: pointer; user-select: none; }
+.auth-check input { accent-color: var(--lime); margin: 0; }
+.form-error { padding: 9px 11px; border-radius: 9px; border: 1px solid rgba(255, 123, 128, .28); background: rgba(255, 123, 128, .08); color: #ffb3b6; font-size: 10.5px; line-height: 1.5; }
+.auth-submit { width: 100%; min-height: 42px; justify-content: center; }
+.profile-auth-form .auth-submit { flex: none; width: 100%; }
+.auth-submit:disabled { opacity: .65; cursor: wait; }
+.auth-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 10px; color: #7e8390; font-size: 10px; }
+.link-btn { padding: 0; border: 0; background: transparent; color: var(--lime); font-size: 10px; font-weight: 700; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.paywall-auth-links { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; color: #7e8390; font-size: 10px; }
+@media (max-width: 700px) {
+  .profile-tab { font-size: 10px; padding: 0 6px; }
+  .profile-modal { width: calc(100vw - 20px); }
+}
