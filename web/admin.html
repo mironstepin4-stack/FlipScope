@@ -5,70 +5,77 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#08090c" />
   <title>FlipScope — кабинет владельца</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111318'/%3E%3Crect x='7' y='16' width='4' height='8' rx='1' fill='%23c4ee69'/%3E%3Crect x='14' y='11' width='4' height='13' rx='1' fill='%23c4ee69'/%3E%3Crect x='21' y='6' width='4' height='18' rx='1' fill='%23c4ee69'/%3E%3C/svg%3E" />
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/assets/icons/favicon-32.png" sizes="32x32" type="image/png" />
+  <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png" />
   <style>
-    :root { color-scheme: dark; --bg:#08090c; --panel:#11131a; --panel2:#171a22; --line:rgba(255,255,255,.08); --text:#f1f2f4; --muted:#888c98; --lime:#c4ee69; --amber:#f0c77c; --red:#ff7b80; --purple:#aa98ff; --mono:"DM Mono",Consolas,monospace; --sans:"Manrope","Segoe UI",Arial,sans-serif; }
+    @font-face { font-family: "Golos Text"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("/assets/fonts/golos-text-cyrillic.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+    @font-face { font-family: "Golos Text"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("/assets/fonts/golos-text-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+    :root { color-scheme: dark; --bg:#08090c; --panel:#11131a; --panel2:#171a22; --line:rgba(255,255,255,.08); --text:#f1f2f4; --muted:#888c98; --lime:#c4ee69; --amber:#f0c77c; --red:#ff7b80; --purple:#aa98ff; --mono:"Golos Text","Segoe UI",Arial,sans-serif; --sans:"Golos Text","Segoe UI",Arial,sans-serif; }
+    .ic { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; vertical-align:-3px; }
+    .ic-sm { width:13px; height:13px; vertical-align:-2px; }
     * { box-sizing: border-box; }
     body { margin:0; min-width:340px; color:var(--text); background: radial-gradient(ellipse 70% 40% at 78% -8%, rgba(128,113,220,.09), transparent 60%), var(--bg); font-family:var(--sans); font-size:14px; }
     button, input, select, textarea { font: inherit; }
     .hidden { display:none !important; }
     .wrap { width:min(1180px, calc(100% - 36px)); margin:0 auto; padding: 26px 0 40px; }
     .top { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:22px; }
-    .brand { display:flex; align-items:center; gap:10px; color:#fff; text-decoration:none; font-size:18px; font-weight:800; letter-spacing:-.9px; }
-    .brand-mark { width:25px; height:25px; display:flex; align-items:flex-end; gap:3px; padding:4px; border:1px solid rgba(196,238,105,.45); border-radius:7px; transform:rotate(-8deg); }
-    .brand-mark i { width:4px; background:var(--lime); border-radius:4px; display:block; }
-    .brand-mark i:nth-child(1){height:8px}.brand-mark i:nth-child(2){height:13px}.brand-mark i:nth-child(3){height:17px}
-    .brand span { color:var(--lime); }
-    .admin-tag { padding:4px 7px; color:var(--lime); background:rgba(196,238,105,.08); border:1px solid rgba(196,238,105,.16); border-radius:6px; font:9px var(--mono); letter-spacing:.4px; }
+    .brand { display:flex; align-items:center; gap:10px; color:#fff; text-decoration:none; font-size:19px; font-weight:700; letter-spacing:-.4px; }
+    .brand-mark { width:27px; height:27px; display:flex; align-items:flex-end; justify-content:center; gap:3px; padding:5px; background:var(--lime); border-radius:7px; }
+    .brand-mark i { width:4px; background:#101408; border-radius:3px; display:block; }
+    .brand-mark i:nth-child(1){height:8px}.brand-mark i:nth-child(2){height:12px}.brand-mark i:nth-child(3){height:16px}
+    .brand-name { display:inline-flex; align-items:baseline; }
+    .brand-name span { color:var(--lime); }
+    .admin-tag { padding:4px 8px; color:var(--lime); background:rgba(196,238,105,.08); border:1px solid rgba(196,238,105,.16); border-radius:6px; font-family:var(--sans); font-size:10.5px; font-weight:500; letter-spacing:0; }
     .top-actions { display:flex; align-items:center; gap:10px; }
-    .back-link { color:#a7abb6; font-size:11px; text-decoration:none; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+    .back-link { display:inline-flex; align-items:center; gap:5px; color:#c3c7d0; font-size:12px; text-decoration:none; padding:8px 12px; border:1px solid var(--line); border-radius:8px; }
     .back-link:hover { color:var(--lime); border-color:rgba(196,238,105,.35); }
-    .btn { min-height:38px; padding:0 14px; display:inline-flex; align-items:center; justify-content:center; gap:7px; color:#d5d8df; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.1); border-radius:10px; font-size:11px; font-weight:700; cursor:pointer; transition: .2s; }
+    .btn { min-height:40px; padding:0 15px; display:inline-flex; align-items:center; justify-content:center; gap:7px; color:#dfe2e8; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.12); border-radius:10px; font-size:12.5px; font-weight:600; cursor:pointer; transition: .2s; }
     .btn:hover { transform:translateY(-1px); border-color:rgba(196,238,105,.35); color:var(--lime); }
     .btn-lime { color:#11150b; background:var(--lime); border-color:var(--lime); }
     .btn-lime:hover { color:#11150b; background:#d3fa83; }
     .btn-danger:hover { color:var(--red); border-color:rgba(255,123,128,.35); background:rgba(255,123,128,.06); }
-    .btn-sm { min-height:28px; padding:0 8px; font-size:9.5px; border-radius:7px; }
+    .btn-sm { min-height:30px; padding:0 9px; font-size:10.5px; border-radius:7px; }
     .login-card { width:min(400px, 100%); margin: 9vh auto 0; padding: 25px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 28px 80px rgba(0,0,0,.5); }
     .login-card h1 { margin: 10px 0 6px; font-size: 25px; letter-spacing: -.04em; }
-    .login-card p { margin: 0 0 16px; color: var(--muted); font-size: 11px; line-height: 1.65; }
-    .eyebrow { color:#8e929e; font:9px var(--mono); letter-spacing:1px; }
-    label { display:grid; gap:6px; color:#c8cbd3; font-size:10.5px; font-weight:650; }
-    input, select, textarea { width:100%; min-height:39px; padding:9px 11px; color:#f0f1f3; background:#090a0e; border:1px solid rgba(255,255,255,.1); border-radius:9px; outline:0; font-size:12px; }
+    .login-card p { margin: 0 0 16px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+    .eyebrow { color:#9da1ad; font-family:var(--sans); font-size:11.5px; font-weight:500; letter-spacing:0; }
+    label { display:grid; gap:6px; color:#c8cbd3; font-size:11.5px; font-weight:500; }
+    input, select, textarea { width:100%; min-height:40px; padding:9px 11px; color:#f0f1f3; background:#090a0e; border:1px solid rgba(255,255,255,.12); border-radius:9px; outline:0; font-size:13px; }
     input:focus, select:focus, textarea:focus { border-color: rgba(196,238,105,.55); box-shadow: 0 0 0 3px rgba(196,238,105,.07); }
     input::placeholder, textarea::placeholder { color:#5c616c; }
     .field { margin-top: 11px; }
-    .field small { color:#767b87; font-size:9px; font-weight:400; }
+    .field small { color:#858994; font-size:10px; font-weight:400; }
     .row2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
     .stat { padding:14px 15px; background:var(--panel); border:1px solid var(--line); border-radius:14px; }
-    .stat small { display:block; color:#8b8f9b; font:8.5px var(--mono); letter-spacing:.55px; }
-    .stat b { display:block; margin-top:7px; font-size:25px; letter-spacing:-.04em; }
+    .stat small { display:block; color:#9397a3; font-family:var(--sans); font-size:11px; font-weight:500; letter-spacing:.1px; }
+    .stat b { display:block; margin-top:7px; font-size:26px; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
     .stat b.lime { color:var(--lime); }
     .grid { display:grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap:12px; margin-bottom:14px; align-items:start; }
     .card { padding:17px 17px 15px; background:var(--panel); border:1px solid var(--line); border-radius:16px; }
     .card h2 { margin:6px 0 3px; font-size:17px; letter-spacing:-.03em; }
-    .card p.hint { margin:0 0 10px; color:#848995; font-size:10px; line-height:1.6; }
+    .card p.hint { margin:0 0 10px; color:#8f93a0; font-size:11.5px; line-height:1.55; }
     .new-code { margin-top:12px; padding:12px; background:rgba(196,238,105,.065); border:1px solid rgba(196,238,105,.25); border-radius:12px; }
-    .new-code small { display:block; color:#a3ab8a; font-size:9px; }
+    .new-code small { display:block; color:#b3bb9c; font-size:10.5px; }
     .new-code .code { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px; }
-    .new-code strong { color:var(--lime); font: 500 19px var(--mono); letter-spacing:.6px; }
+    .new-code strong { color:var(--lime); font-family:var(--sans); font-size:19px; font-weight:600; letter-spacing:.4px; }
     .table-wrap { overflow:auto; }
-    table { width:100%; border-collapse:collapse; font-size:10.5px; }
-    th { padding:8px 7px; color:#868a96; font:8.5px var(--mono); letter-spacing:.4px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
+    table { width:100%; border-collapse:collapse; font-size:12px; }
+    th { padding:8px 7px; color:#8f93a0; font-family:var(--sans); font-size:10.5px; font-weight:500; letter-spacing:0; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
     td { padding:9px 7px; border-bottom:1px solid rgba(255,255,255,.05); vertical-align:top; }
     tr:last-child td { border-bottom:0; }
-    .code-cell { font:500 10.5px var(--mono); color:#e4e6e9; white-space:nowrap; }
-    .badge { display:inline-block; padding:3px 6px; border-radius:5px; font:8.5px var(--mono); white-space:nowrap; }
+    .code-cell { font-family:var(--sans); font-size:12px; font-weight:600; color:#e9ebee; white-space:nowrap; letter-spacing:.2px; }
+    .badge { display:inline-block; padding:3px 7px; border-radius:5px; font-family:var(--sans); font-size:10px; font-weight:500; white-space:nowrap; }
     .badge.active { color:var(--lime); background:rgba(196,238,105,.09); border:1px solid rgba(196,238,105,.17); }
     .badge.used { color:var(--blue,#7ab8ff); background:rgba(122,184,255,.08); border:1px solid rgba(122,184,255,.16); }
     .badge.expired { color:var(--amber); background:rgba(240,199,124,.07); border:1px solid rgba(240,199,124,.15); }
     .badge.revoked { color:var(--red); background:rgba(255,123,128,.07); border:1px solid rgba(255,123,128,.16); }
-    .muted { color:#7e8390; font-size:9.5px; }
+    .muted { color:#8a8e9a; font-size:10.5px; line-height:1.45; }
     .cell-actions { display:flex; gap:5px; flex-wrap:wrap; }
     .toast { position:fixed; right:18px; bottom:18px; z-index:20; max-width:360px; padding:11px 14px; color:#eef0f2; background:#1a1d25; border:1px solid rgba(196,238,105,.25); border-radius:11px; font-size:11px; line-height:1.5; box-shadow:0 14px 34px rgba(0,0,0,.4); opacity:0; transform:translateY(10px); pointer-events:none; transition:.25s; }
     .toast.show { opacity:1; transform:none; }
-    .login-error { margin-top:10px; color:var(--red); font-size:10.5px; min-height:16px; }
+    .login-error { margin-top:10px; color:var(--red); font-size:12px; min-height:16px; }
     @media (max-width: 880px) { .grid { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media (max-width: 520px) { .wrap { width:calc(100% - 24px); padding-top:16px; } .row2 { grid-template-columns:1fr; } .top { flex-wrap:wrap; } .admin-tag { display:none; } .card { padding:14px; } }
   </style>
@@ -76,15 +83,15 @@
 <body>
   <div class="wrap">
     <div class="top">
-      <a class="brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span>flip<span>scope</span> <span class="admin-tag">КАБИНЕТ ВЛАДЕЛЬЦА</span></a>
+      <a class="brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span><span class="brand-name">flip<span>scope</span></span> <span class="admin-tag">Кабинет владельца</span></a>
       <div class="top-actions">
-        <a class="back-link" href="/" target="_blank" rel="noopener">Открыть сайт ↗</a>
+        <a class="back-link" href="/" target="_blank" rel="noopener">Открыть сайт <svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-arrow-up-right"></use></svg></a>
         <button type="button" class="btn hidden" id="logout-btn">Выйти</button>
       </div>
     </div>
 
     <section class="login-card" id="login-view">
-      <div class="eyebrow">ВХОД ВЛАДЕЛЬЦА</div>
+      <div class="eyebrow">Вход владельца</div>
       <h1>Кабинет FlipScope</h1>
       <p>Здесь ты выдаёшь коды подписки после оплаты на карту и настраиваешь контакты для покупателей.</p>
       <form id="login-form" novalidate>
@@ -98,15 +105,15 @@
 
     <section id="app-view" class="hidden">
       <div class="stats">
-        <div class="stat"><small>АКТИВНЫХ ПОДПИСОК</small><b class="lime" id="stat-subs">0</b></div>
-        <div class="stat"><small>АКТИВНЫХ КОДОВ</small><b id="stat-codes">0</b></div>
-        <div class="stat"><small>ИСПОЛЬЗОВАНО КОДОВ</small><b id="stat-used">0</b></div>
-        <div class="stat"><small>КЛИЕНТОВ ВСЕГО</small><b id="stat-clients">0</b></div>
+        <div class="stat"><small>Активных подписок</small><b class="lime" id="stat-subs">0</b></div>
+        <div class="stat"><small>Активных кодов</small><b id="stat-codes">0</b></div>
+        <div class="stat"><small>Использовано кодов</small><b id="stat-used">0</b></div>
+        <div class="stat"><small>Клиентов всего</small><b id="stat-clients">0</b></div>
       </div>
 
       <div class="grid">
         <div class="card">
-          <div class="eyebrow">ВЫДАТЬ ПОДПИСКУ</div>
+          <div class="eyebrow">Выдать подписку</div>
           <h2>Новый код активации</h2>
           <p class="hint">Покупатель перевёл деньги на карту → создай код → отправь ему. Он вводит код в профиле и придумывает логин с паролем: код навсегда привязывается к аккаунту и срабатывает один раз. Один аккаунт — одно активное устройство (вход с нового устройства завершает старую сессию). Код действует 30 дней с момента создания. Активированный код можно заблокировать кнопкой «Заблокировать» — подписка покупателя остановится.</p>
           <form id="code-form" novalidate>
@@ -120,17 +127,17 @@
             <label class="field">Заметка <small>необязательно, видна только тебе</small>
               <input id="code-note" maxlength="240" placeholder="Перевёл 149 ₽ на карту 24.12" />
             </label>
-            <button type="submit" class="btn btn-lime" style="width:100%; margin-top:13px;">Создать код <b>＋</b></button>
+            <button type="submit" class="btn btn-lime" style="width:100%; margin-top:13px;">Создать код <b><svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-plus"></use></svg></b></button>
           </form>
           <div class="new-code hidden" id="new-code-box">
-            <small>КОД СОЗДАН — ОТПРАВЬ ПОКУПАТЕЛЮ</small>
+            <small>Код создан — отправь покупателю</small>
             <div class="code"><strong id="new-code-value"></strong><button type="button" class="btn btn-sm" id="copy-new-code">Копировать</button></div>
             <div class="muted" id="new-code-meta"></div>
           </div>
         </div>
 
         <div class="card">
-          <div class="eyebrow">СВЯЗЬ И ОПЛАТА</div>
+          <div class="eyebrow">Связь и оплата</div>
           <h2>Контакты и реквизиты</h2>
           <p class="hint">Это видят покупатели на сайте в окне подписки. Достаточно заполнить Telegram или WhatsApp. Номер карты можно не указывать — тогда реквизиты отправишь в чате.</p>
           <form id="settings-form" novalidate>
@@ -153,7 +160,7 @@
       </div>
 
       <div class="card">
-        <div class="eyebrow">ИСТОРИЯ</div>
+        <div class="eyebrow">История</div>
         <h2>Коды активации</h2>
         <p class="hint">Скопируй код и отправь покупателю. Если покупатель передумал — отзови активный код.</p>
         <div class="table-wrap">

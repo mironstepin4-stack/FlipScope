@@ -41,7 +41,7 @@
     },
   ];
 
-  const TIER_LABEL = { HOT: "ВЫГОДНО", CHECK: "ПРОВЕРИТЬ", RISK: "РИСК", WATCH: "НАБЛЮДАТЬ", SKIP: "ПРОПУСК" };
+  const TIER_LABEL = { HOT: "Выгодно", CHECK: "Проверить", RISK: "Риск", WATCH: "Наблюдать", SKIP: "Пропуск" };
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -110,7 +110,7 @@
     } else {
       favorites.add(key);
       active = true;
-      toast("Добавлено в избранное ♥");
+      toast("Добавлено в избранное");
     }
     saveFavorites();
     return active;
@@ -158,6 +158,10 @@
     return String(value).replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     })[char]);
+  }
+
+  function icon(name, cls = "ic") {
+    return `<svg class="${cls}" aria-hidden="true"><use href="/assets/icons/ui.svg#i-${name}"></use></svg>`;
   }
 
   function money(value, withSign = false) {
@@ -299,36 +303,13 @@
             ${model.badges.map((badge) => `<span class="${badge.hot ? "hot" : badge.purple ? "purple" : ""}">${escapeHtml(badge.text)}</span>`).join("")}
           </span>
         </span>
-        <span class="model-arrow" aria-hidden="true">↗</span>
+        <span class="model-arrow" aria-hidden="true">${icon("arrow-up-right", "ic ic-sm")}</span>
       </button>`).join("");
     bindModelCards();
   }
 
   function bindModelCards() {
     $$(".model-card").forEach((card) => {
-      let frame = 0;
-      let tx = 0;
-      let ty = 0;
-      card.addEventListener("pointermove", (event) => {
-        const rect = card.getBoundingClientRect();
-        const px = (event.clientX - rect.left) / rect.width;
-        const py = (event.clientY - rect.top) / rect.height;
-        card.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
-        card.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
-        tx = -(py - 0.5) * 9;
-        ty = (px - 0.5) * 10;
-        if (!frame) {
-          frame = requestAnimationFrame(() => {
-            card.style.transform = `perspective(900px) rotateX(${tx.toFixed(2)}deg) rotateY(${ty.toFixed(2)}deg) translateY(-4px)`;
-            frame = 0;
-          });
-        }
-      });
-      card.addEventListener("pointerleave", () => {
-        if (frame) cancelAnimationFrame(frame);
-        frame = 0;
-        card.style.transform = "";
-      });
       card.addEventListener("click", () => {
         const model = MODELS.find((item) => item.id === card.dataset.model);
         if (!model) return;
@@ -462,7 +443,7 @@
             <b>${escapeHtml(item.title || "Без названия")}</b>
             <small>${escapeHtml(money(item.price))}${item.city ? ` · ${escapeHtml(item.city)}` : ""}${item.url ? " · есть ссылка" : ""}</small>
           </div>
-          <button type="button" class="own-delete" data-delete-own="${escapeHtml(item.id)}" aria-label="Удалить объявление" title="Удалить">×</button>
+          <button type="button" class="own-delete" data-delete-own="${escapeHtml(item.id)}" aria-label="Удалить объявление" title="Удалить">${icon("x", "ic ic-sm")}</button>
         </div>`).join("");
     }
     updateOwnCounters();
@@ -677,10 +658,10 @@
     }
     const headerCta = $("#header-cta");
     headerCta.innerHTML = subscribed
-      ? `Найти выгодные <span>↗</span>`
+      ? `Найти выгодные <span>${icon("arrow-up-right", "ic ic-sm")}</span>`
       : revoked
-        ? `Подписка отозвана <span>↗</span>`
-        : empty ? `Открыть безлимит <span>↗</span>` : `Найти выгодные <span>↗</span>`;
+        ? `Подписка отозвана <span>${icon("arrow-up-right", "ic ic-sm")}</span>`
+        : empty ? `Открыть безлимит <span>${icon("arrow-up-right", "ic ic-sm")}</span>` : `Найти выгодные <span>${icon("arrow-up-right", "ic ic-sm")}</span>`;
     state.justUsedIndex = -1;
     renderProTools();
     updateHeroStats();
@@ -728,12 +709,12 @@
     $("#paywall-dots").innerHTML = Array.from({ length: limit }, (_, index) => `<i class="${index >= used ? "free" : ""}"></i>`).join("");
     $("#paywall-used-text").textContent = `${used} / ${limit}`;
     $("#paywall-eyebrow").textContent = subscribed
-      ? "ПОДПИСКА АКТИВНА"
+      ? "Подписка активна"
       : revoked
-        ? "ПОДПИСКА ОТОЗВАНА ВЛАДЕЛЬЦЕМ"
+        ? "Подписка отозвана владельцем"
         : remaining <= 0
-          ? "БЕСПЛАТНЫЕ ПОИСКИ ЗАКОНЧИЛИСЬ"
-          : "ПОДПИСКА FLIPSCOPE";
+          ? "Бесплатные поиски закончились"
+          : "Подписка FlipScope";
     $("#paywall-title").innerHTML = subscribed
       ? "Безлимит активен<span>.</span>"
       : revoked
@@ -770,25 +751,25 @@
     }
     const btn30 = document.querySelector('[data-order-plan="30"]');
     const btn90 = document.querySelector('[data-order-plan="90"]');
-    if (btn30) btn30.innerHTML = `Заказать за ${price30} ₽ <b>→</b>`;
-    if (btn90) btn90.innerHTML = `Заказать за ${price90} ₽ <b>→</b>`;
+    if (btn30) btn30.innerHTML = `Заказать за ${price30} ₽ <b aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</b>`;
+    if (btn90) btn90.innerHTML = `Заказать за ${price90} ₽ <b aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</b>`;
 
     const contacts = [];
     const sample = orderContact(30);
     if (sample) {
       if (config.contact_telegram) {
-        contacts.push(`<a class="order-contact" href="${escapeHtml(sample.url)}" target="_blank" rel="noopener noreferrer">СВЯЗАТЬСЯ С ВЛАДЕЛЬЦЕМ</a>`);
+        contacts.push(`<a class="order-contact" href="${escapeHtml(sample.url)}" target="_blank" rel="noopener noreferrer">Связаться с владельцем</a>`);
       } else if (config.contact_whatsapp) {
-        contacts.push(`<a class="order-contact" href="${escapeHtml(sample.url)}" target="_blank" rel="noopener noreferrer">СВЯЗАТЬСЯ С ВЛАДЕЛЬЦЕМ</a>`);
+        contacts.push(`<a class="order-contact" href="${escapeHtml(sample.url)}" target="_blank" rel="noopener noreferrer">Связаться с владельцем</a>`);
       } else {
-        contacts.push(`<a class="order-contact" href="${escapeHtml(sample.url)}" target="_blank" rel="noopener noreferrer">СВЯЗАТЬСЯ С ВЛАДЕЛЬЦЕМ</a>`);
+        contacts.push(`<a class="order-contact" href="${escapeHtml(sample.url)}" target="_blank" rel="noopener noreferrer">Связаться с владельцем</a>`);
       }
       if (config.contact_telegram && config.contact_whatsapp) {
         const digits = String(config.contact_whatsapp).replace(/\D/g, "");
         if (digits) contacts.push(`<a class="order-contact secondary" href="https://wa.me/${digits}?text=${encodeURIComponent(sample.message)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`);
       }
       if (config.contact_vk && /^https?:\/\//i.test(config.contact_vk)) {
-        contacts.push(`<a class="order-contact secondary" href="${escapeHtml(config.contact_vk)}" target="_blank" rel="noopener noreferrer">ВКонтакте ↗</a>`);
+        contacts.push(`<a class="order-contact secondary" href="${escapeHtml(config.contact_vk)}" target="_blank" rel="noopener noreferrer">ВКонтакте ${icon("external", "ic ic-sm")}</a>`);
       }
     } else {
       contacts.push('<div class="order-contact-empty">Контакт для заказа пока не указан. Владелец может добавить Telegram или WhatsApp в админке (/admin).</div>');
@@ -852,9 +833,9 @@
     card.classList.toggle("is-revoked", Boolean(revoked) && !subscribed);
     const button = $("#profile-button");
     if (button) button.classList.toggle("is-subscribed", subscribed);
-    $("#profile-avatar").textContent = subscribed ? "★" : revoked ? "!" : "Г";
-    $("#profile-status-badge").textContent = subscribed ? "ВЫ В ПЛЮСЕ" : revoked ? "ПОДПИСКА ОТОЗВАНА" : "БЕЗ ПОДПИСКИ";
-    $("#profile-status-icon").textContent = subscribed ? "✓" : revoked ? "!" : "○";
+    $("#profile-avatar").textContent = (account && account.login ? String(account.login).trim().charAt(0).toUpperCase() : "Г") || "Г";
+    $("#profile-status-badge").textContent = subscribed ? "Вы в плюсе" : revoked ? "Подписка отозвана" : "Без подписки";
+    $("#profile-status-icon").innerHTML = subscribed ? icon("check") : revoked ? icon("alert") : icon("info");
     const titleEl = $("#profile-title");
     if (titleEl) {
       titleEl.innerHTML = subscribed
@@ -977,7 +958,7 @@
       btn.classList.toggle("active", visible);
       btn.setAttribute("aria-label", visible ? "Скрыть пароль" : "Показать пароль");
       btn.title = visible ? "Скрыть пароль" : "Показать пароль";
-      btn.textContent = visible ? "Скрыть" : "Показать";
+      btn.innerHTML = icon(visible ? "eye-off" : "eye");
     }
   }
 
@@ -1542,8 +1523,8 @@
     const flags = deal.flags || {};
     const listing = deal.listing || {};
     const tags = [];
-    if (state.lastSource === "demo") tags.push({ text: "ДЕМО", kind: "demo" });
-    if (state.lastSource === "avito") tags.push({ text: "AVITO", kind: "live" });
+    if (state.lastSource === "demo") tags.push({ text: "Демо", kind: "demo" });
+    if (state.lastSource === "avito") tags.push({ text: "Avito", kind: "live" });
     if (deal.tier === "SKIP") tags.unshift({ text: `пропуск: ${shortSkipReason(deal)}`, kind: "alert" });
     const priceDrop = Number(deal.price_drop || 0);
     if (priceDrop > 0) tags.push({ text: `↓ подешевел на ${money(priceDrop)}`, kind: "drop" });
@@ -1583,7 +1564,7 @@
           <div class="deal-top">
             <span class="tier-badge tier-${escapeHtml(deal.tier)}">${TIER_LABEL[deal.tier] || deal.tier}</span>
             <span class="deal-title">${escapeHtml(config)}</span>
-            <button type="button" class="fav-btn ${favorite ? "active" : ""}" data-fav-key="${escapeHtml(dealFavKey(listing.id))}" aria-pressed="${favorite}" aria-label="${favorite ? "Убрать из избранного" : "В избранное"}" title="${favorite ? "Убрать из избранного" : "В избранное"}">♥</button>
+            <button type="button" class="fav-btn ${favorite ? "active" : ""}" data-fav-key="${escapeHtml(dealFavKey(listing.id))}" aria-pressed="${favorite}" aria-label="${favorite ? "Убрать из избранного" : "В избранное"}" title="${favorite ? "Убрать из избранного" : "В избранное"}">${icon("heart")}</button>
           </div>
           <div class="deal-sub">${escapeHtml(subtitleBits)}</div>
           <div class="deal-tags">${tags}</div>
@@ -1719,7 +1700,7 @@
         <div class="im"><small>МАРЖА</small><b class="${Number(leader.profit) > 0 ? "good" : ""}">${money(leader.profit, true)}</b></div>
       </div>
       <div class="insight-actions">
-        <button type="button" class="btn btn-lime" data-detail-id="${escapeHtml(listing.id)}">Открыть разбор <b>→</b></button>
+        <button type="button" class="btn btn-lime" data-detail-id="${escapeHtml(listing.id)}">Открыть разбор <b aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</b></button>
       </div>`;
   }
 
@@ -1796,16 +1777,16 @@
       : "";
     const planHtml = listing.price
       ? `<div class="detail-plan">
-          <span>Купить <b>${money(listing.price)}</b></span><i>→</i>
-          <span>Расходы <b>${money(deal.costs)}</b></span><i>→</i>
-          <span>Продать <b>${money(deal.resale)}</b></span><i>→</i>
+          <span>Купить <b>${money(listing.price)}</b></span><i aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</i>
+          <span>Расходы <b>${money(deal.costs)}</b></span><i aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</i>
+          <span>Продать <b>${money(deal.resale)}</b></span><i aria-hidden="true">${icon("arrow-right", "ic ic-sm")}</i>
           <span class="${Number(deal.profit) > 0 ? "good" : "bad"}">Маржа <b>${money(deal.profit, true)}</b></span>
         </div>`
       : "";
     $("#detail-content").innerHTML = `
       <div class="modal-head">
-        <div class="eyebrow small">РАЗБОР ОБЪЯВЛЕНИЯ</div>
-        <button type="button" class="modal-close" data-close="detail-modal" aria-label="Закрыть">×</button>
+        <div class="eyebrow small">Разбор объявления</div>
+        <button type="button" class="modal-close" data-close="detail-modal" aria-label="Закрыть">${icon("x")}</button>
       </div>
       <div class="detail-hero">
         ${thumb}
@@ -1832,9 +1813,9 @@
       </div>
       ${renderDetailTools(deal)}
       <div class="detail-actions">
-        <button type="button" class="btn btn-ghost detail-fav ${favorites.has(dealFavKey(listing.id)) ? "active" : ""}" data-fav-key="${escapeHtml(dealFavKey(listing.id))}" aria-pressed="${favorites.has(dealFavKey(listing.id))}">${favorites.has(dealFavKey(listing.id)) ? "♥ В избранном" : "♥ В избранное"}</button>
+        <button type="button" class="btn btn-ghost detail-fav ${favorites.has(dealFavKey(listing.id)) ? "active" : ""}" data-fav-key="${escapeHtml(dealFavKey(listing.id))}" aria-pressed="${favorites.has(dealFavKey(listing.id))}">${icon("heart")} ${favorites.has(dealFavKey(listing.id)) ? "В избранном" : "В избранное"}</button>
         <button type="button" class="btn btn-ghost" data-close="detail-modal">Закрыть</button>
-        ${canOpen ? `<a class="btn btn-lime" href="${escapeHtml(listing.url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ↗</a>` : ""}
+        ${canOpen ? `<a class="btn btn-lime" href="${escapeHtml(listing.url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : ""}
       </div>`;
     openDialog($("#detail-modal"));
   }
@@ -1910,7 +1891,7 @@
       return `
         <article class="alert-card ${hot ? "alert-hot" : "alert-check"}">
           <div class="alert-top">
-            <span class="alert-kind">${hot ? "🔥 НЕ УПУСТИТЬ" : "⚠ ПРОВЕРИТЬ"}</span>
+            <span class="alert-kind">${hot ? `${icon("trending-up", "ic ic-sm")} Не упустить` : `${icon("alert", "ic ic-sm")} Проверить`}</span>
             <span class="alert-time">${escapeHtml(time)}</span>
           </div>
           <b class="alert-title">${escapeHtml(alert.title || "Лот")}</b>
@@ -1918,7 +1899,7 @@
           <div class="alert-margin">${money(alert.profit, true)} маржа · ROI ${percent(alert.roi, 1)}</div>
           <div class="alert-actions">
             <button type="button" class="alert-search" data-search-alert="${escapeHtml(alert.title || "")}">Показать в поиске</button>
-            ${safeUrl ? `<a class="alert-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ↗</a>` : ""}
+            ${safeUrl ? `<a class="alert-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : ""}
           </div>
         </article>`;
     }).join("");
@@ -2088,7 +2069,7 @@
     const favKey = modelFavKey(model.label);
     const favorite = favorites.has(favKey);
     return `<article class="cat-card" style="--d:${Math.min(index * 20, 240)}ms">
-      <button type="button" class="cat-fav-btn ${favorite ? "active" : ""}" data-fav-key="${escapeHtml(favKey)}" aria-pressed="${favorite}" aria-label="${favorite ? "Убрать модель из избранного" : "Добавить модель в избранное"}" title="${favorite ? "Убрать из избранного" : "В избранное"}">♥</button>
+      <button type="button" class="cat-fav-btn ${favorite ? "active" : ""}" data-fav-key="${escapeHtml(favKey)}" aria-pressed="${favorite}" aria-label="${favorite ? "Убрать модель из избранного" : "Добавить модель в избранное"}" title="${favorite ? "Убрать из избранного" : "В избранное"}">${icon("heart")}</button>
       ${thumb}
       <div class="cat-brand">${escapeHtml(model.brand)} · ${storage}</div>
       <h3>${name}</h3>
@@ -2096,8 +2077,8 @@
       <div class="cat-meta">${count} · ${cities}</div>
       <div class="cat-actions">
         <button type="button" class="cat-search" data-cat-search="${label}">Найти лоты</button>
-        <button type="button" class="cat-exchange" data-cat-exchange="${label}" title="Хочу получить на обмен" aria-label="Хочу получить на обмен">⇄</button>
-        <button type="button" class="cat-compare" data-cat-compare="${label}" title="Сравнить варианты (по подписке)" aria-label="Сравнить варианты (по подписке)">⇆</button>
+        <button type="button" class="cat-exchange" data-cat-exchange="${label}" title="Хочу получить на обмен" aria-label="Хочу получить на обмен">${icon("repeat", "ic ic-sm")}</button>
+        <button type="button" class="cat-compare" data-cat-compare="${label}" title="Сравнить варианты (по подписке)" aria-label="Сравнить варианты (по подписке)">${icon("compare", "ic ic-sm")}</button>
         ${model.model3d ? `<button type="button" class="cat-3d" data-model3d="${escapeHtml(model.model3d)}" data-model-title="${label}">3D</button>` : ""}
       </div>
     </article>`;
@@ -2266,7 +2247,7 @@
           <div class="opp-title">${escapeHtml(item.config || item.title || "Лот")}</div>
           <div class="opp-sub">${escapeHtml([item.city, market].filter(Boolean).join(" · "))}</div>
           <div class="opp-tags">${tags.join("")}</div>
-          ${url ? `<a class="opp-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ↗</a>` : ""}
+          ${url ? `<a class="opp-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : ""}
         </div>
         <div class="opp-nums">
           <b>${money(item.price)}</b>
@@ -2408,7 +2389,7 @@
     })));
     rows.push(row("Объявление", selected.map((item) => {
       const url = isSafeListingUrl(item.url) ? item.url : "";
-      return cell(url ? `<a class="cmp-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ↗</a>` : "—");
+      return cell(url ? `<a class="cmp-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : "—");
     })));
     return head + `<tbody>${rows.join("")}</tbody>`;
   }
@@ -2452,7 +2433,7 @@
     const id = String(deal.listing?.id || "deal");
     if (!isPro()) {
       return `<div class="detail-locked">
-        <div><b>Чек-лист осмотра и сообщение для торга — 🔒 по подписке</b><span>Отмечай проверки при встрече, сохраняй заметки по лоту и копируй готовое сообщение продавцу с аргументом по цене.</span></div>
+        <div><b>Чек-лист осмотра и сообщение для торга — ${icon("lock", "ic ic-sm")} по подписке</b><span>Отмечай проверки при встрече, сохраняй заметки по лоту и копируй готовое сообщение продавцу с аргументом по цене.</span></div>
         <button type="button" class="btn btn-lime" data-open-paywall>Открыть по подписке</button>
       </div>`;
     }
@@ -2543,7 +2524,7 @@
     const tierBadge = ["HOT", "CHECK", "WATCH", "RISK"].includes(tier)
       ? `<span class="tier-badge tier-${escapeHtml(tier)}">${TIER_LABEL[tier] || tier}</span>`
       : "";
-    const exchangeBadge = offer.exchange_ready ? '<span class="ex-badge">ГОТОВ К ОБМЕНУ</span>' : "";
+    const exchangeBadge = offer.exchange_ready ? '<span class="ex-badge">Готов к обмену</span>' : "";
     const safeUrl = isSafeListingUrl(offer.url) ? offer.url : "";
     let topup = "";
     if (offer.topup !== null && offer.topup !== undefined) {
@@ -2575,7 +2556,7 @@
       ${topup}
       ${description ? `<p class="ex-desc">${escapeHtml(description)}</p>` : ""}
       <div class="ex-meta">${escapeHtml(offer.city || "")}${seller ? ` · продавец ${escapeHtml(seller)}` : ""}</div>
-      <div class="ex-actions">${safeUrl ? `<a class="ex-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ↗</a>` : ""}</div>
+      <div class="ex-actions">${safeUrl ? `<a class="ex-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : ""}</div>
     </article>`;
   }
 
@@ -2640,7 +2621,7 @@
       toast(error.message || "Не удалось найти обмен");
     } finally {
       button.classList.remove("is-loading");
-      button.innerHTML = "Найти обмен <b>⇄</b>";
+      button.innerHTML = `Найти обмен <b aria-hidden="true">${icon("repeat", "ic ic-sm")}</b>`;
     }
   }
 
@@ -2764,7 +2745,7 @@
           el.setAttribute("aria-pressed", String(active));
           el.setAttribute("aria-label", active ? "Убрать из избранного" : "В избранное");
           el.title = active ? "Убрать из избранного" : "В избранное";
-          if (el.classList.contains("detail-fav")) el.textContent = active ? "♥ В избранном" : "♥ В избранное";
+          if (el.classList.contains("detail-fav")) el.innerHTML = `${icon("heart")} ${active ? "В избранном" : "В избранное"}`;
         });
         if (key.startsWith("deal:")) renderDeals();
         else if (key.startsWith("model:")) renderCatalog();
@@ -2989,7 +2970,7 @@
       catalog.favoritesOnly = !catalog.favoritesOnly;
       catalog.shown = CATALOG_PAGE;
       renderCatalog();
-      if (catalog.favoritesOnly && !filteredCatalog().length) toast("В избранном пока нет моделей — жми ♥ на карточках каталога.");
+      if (catalog.favoritesOnly && !filteredCatalog().length) toast("В избранном пока нет моделей — нажми на сердечко в карточке каталога.");
     });
     ["#city-select", "#catalog-city"].forEach((selector) => {
       $(selector).addEventListener("change", (event) => setCity(event.target.value));

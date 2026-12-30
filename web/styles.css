@@ -1,4 +1,19 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
+@font-face {
+  font-family: "Golos Text";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/assets/fonts/golos-text-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Golos Text";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/assets/fonts/golos-text-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   color-scheme: dark;
@@ -18,8 +33,8 @@
   --blue: #7ab8ff;
   --amber: #f0c77c;
   --red: #ff7b80;
-  --mono: "DM Mono", Consolas, monospace;
-  --sans: "Manrope", "Segoe UI", Arial, sans-serif;
+  --mono: "Golos Text", "Segoe UI", Arial, sans-serif;
+  --sans: "Golos Text", "Segoe UI", Arial, sans-serif;
   --ease-spring: cubic-bezier(.16, 1, .3, 1);
   --ease-smooth: cubic-bezier(.2, .8, .2, 1);
 }
@@ -1509,3 +1524,292 @@ body.lightbox-open { overflow: hidden; }
   .profile-tab { font-size: 10px; padding: 0 6px; }
   .profile-modal { width: calc(100vw - 20px); }
 }
+
+/* ==========================================================================
+   HUMAN LAYER: локальный Golos Text, SVG-иконки, читаемые размеры
+   Тёмная тема сохранена; меняются только шрифт, иконки и мелкая типографика.
+   ========================================================================== */
+.ic { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+.ic-sm { width: 15px; height: 15px; vertical-align: -2px; }
+.ic-lg { width: 22px; height: 22px; }
+.ic-fill { fill: currentColor; }
+
+/* Марка сервиса — как в иконке (FlipScope) */
+.brand-mark { width: 28px; height: 28px; padding: 5px; display: flex; align-items: flex-end; justify-content: center; gap: 3px; background: var(--lime); border: 0; border-radius: 7px; transform: none; box-shadow: none; transition: transform .25s var(--ease-spring); }
+.brand:hover .brand-mark { transform: scale(1.06); }
+.brand-mark span { display: block; width: 4px; background: #101408; border-radius: 3px; box-shadow: none; }
+.brand-mark span:nth-child(1) { height: 8px; }
+.brand-mark span:nth-child(2) { height: 12px; }
+.brand-mark span:nth-child(3) { height: 16px; }
+.brand-small .brand-mark { width: 24px; height: 24px; padding: 4px; border-radius: 6px; }
+.brand-small .brand-mark span { width: 3px; }
+.brand-small .brand-mark span:nth-child(1) { height: 6px; }
+.brand-small .brand-mark span:nth-child(2) { height: 9px; }
+.brand-small .brand-mark span:nth-child(3) { height: 12px; }
+
+/* ── Типографика: без капса и «моно-техно», крупнее мелкий текст ────────── */
+.eyebrow { gap: 7px; font-family: var(--sans); font-size: 12px; font-weight: 600; letter-spacing: .1px; text-transform: none; color: #a7abb6; }
+.eyebrow::before { width: 14px; box-shadow: none; }
+.eyebrow.small { font-size: 11.5px; letter-spacing: .1px; color: #8a8e99; }
+.eyebrow.small::before { width: 10px; }
+.eyebrow-new { margin-left: 3px; padding: 3px 8px; font-size: 10.5px; font-weight: 600; letter-spacing: 0; border-radius: 6px; }
+
+.header-nav a, .header-nav button { font-size: 12.5px; font-weight: 500; }
+.nav-counter { font-family: var(--sans); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.header-nav .nav-pro i { font-size: 8.5px; letter-spacing: .2px; }
+.quota-pill { font-size: 11.5px; font-weight: 500; }
+.profile-button { font-size: 12px; font-weight: 500; }
+.header-cta { font-size: 12.5px; font-weight: 700; }
+.brand-beta { font-family: var(--sans); font-size: 9.5px; letter-spacing: .1px; }
+
+.hero-sub { font-size: 14px; }
+.hero-slogans span { font-size: 11.5px; }
+.hero-slogans i { font-family: var(--sans); font-size: 9px; font-variant-numeric: tabular-nums; }
+.hero-trust { font-size: 11.5px; gap: 8px 16px; }
+.hero-trust .ic { width: 15px; height: 15px; vertical-align: 0; stroke-width: 2.2; }
+.hero-stats b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.hero-stats span { font-size: 10.5px; }
+
+.search-head h2 { font-size: 27px; }
+.quota-copy b { font-size: 12px; }
+.quota-copy span { font-size: 10.5px; }
+.search-field input { font-size: 15px; }
+.search-submit { font-size: 13px; }
+.quick-label { font-size: 11px; }
+.quick-chips button { font-size: 11.5px; }
+.source-btn { font-size: 11.5px; }
+.source-btn i { font-family: var(--sans); font-size: 10px; font-variant-numeric: tabular-nums; }
+.city-filter select { font-size: 11.5px; }
+.ghost-btn { font-size: 11.5px; }
+.search-note { font-size: 11.5px; line-height: 1.5; }
+.freshness { font-family: var(--sans); font-size: 10.5px; letter-spacing: 0; }
+
+.strip-head h3 { font-size: 19px; font-weight: 600; }
+.strip-hint { font-size: 11.5px; }
+.model-info b { font-size: 14px; font-weight: 600; }
+.model-info small { font-size: 11.5px; }
+.model-badges span { font-family: var(--sans); font-size: 10.5px; padding: 2px 6px; }
+
+.alert-top { font-family: var(--sans); font-size: 11px; letter-spacing: .1px; }
+.alert-kind { font-size: 11.5px; font-weight: 600; }
+.alert-time { font-size: 11px; }
+.alert-title { font-size: 14.5px; font-weight: 600; }
+.alert-row strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.alert-row span { font-size: 11.5px; }
+.alert-margin { font-size: 12px; }
+.alert-search, .alert-link { font-size: 11.5px; }
+
+.how-step b { font-size: 14px; font-weight: 600; }
+.how-step p { font-size: 12.5px; }
+.how-num { font-family: var(--sans); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+/* Результаты */
+.results-head p { font-size: 12.5px; }
+.rstat small { font-family: var(--sans); font-size: 11px; font-weight: 500; letter-spacing: .2px; color: #8f93a0; }
+.rstat b { font-size: 26px; font-variant-numeric: tabular-nums; }
+.rstat > span { font-size: 11px; color: #858a96; }
+.filter-chips button { font-size: 11.5px; font-weight: 500; }
+.filter-chips button span { font-family: var(--sans); font-size: 10px; font-variant-numeric: tabular-nums; }
+.rf-field > span { font-size: 10.5px; }
+.rf-field input, .rf-field select { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.rf-check { font-size: 11px; }
+.rf-reset { font-size: 10.5px; }
+.deal-title { font-size: 14.5px; font-weight: 600; }
+.deal-sub { font-size: 11.5px; }
+.tier-badge { font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: .2px; padding: 3px 7px; }
+.tag { font-size: 10.5px; padding: 3px 7px; }
+.tag.demo, .tag.live { font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: .1px; }
+.deal-price { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.deal-market { font-family: var(--sans); font-size: 10.5px; }
+.deal-profit { font-size: 12px; }
+.deal-roi { font-family: var(--sans); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.skipped-note { font-size: 11.5px; }
+.no-results b { font-size: 15px; }
+.no-results > span { font-size: 12px; }
+
+.insight-top { font-family: var(--sans); font-size: 11px; font-weight: 500; letter-spacing: .1px; color: #8f93a0; }
+.insight-name { font-size: 17px; font-weight: 600; }
+.insight-sub { font-size: 11.5px; }
+.ib-head { font-size: 11px; }
+.ib-head b { font-family: var(--sans); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ib-labels { font-family: var(--sans); font-size: 10px; font-variant-numeric: tabular-nums; }
+.im small { font-family: var(--sans); font-size: 9.5px; letter-spacing: .2px; }
+.im b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.how-steps li > b { font-family: var(--sans); font-size: 10px; font-variant-numeric: tabular-nums; }
+.how-steps strong { font-size: 12.5px; font-weight: 600; }
+.how-steps span { font-size: 11.5px; }
+.text-btn { font-size: 11.5px; }
+
+.mini-num { font-family: var(--sans); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mini-card h4 { font-size: 14px; font-weight: 600; }
+.mini-card p { font-size: 12.5px; }
+.footer-inner p { font-size: 11.5px; }
+.footer-links a, .footer-links button { font-size: 11.5px; }
+
+/* Кнопки, формы, модалки */
+.btn { min-height: 40px; padding: 0 16px; font-size: 12.5px; font-weight: 600; }
+.btn-sm { min-height: 32px; padding: 0 11px; font-size: 11px; }
+.modal-intro { font-size: 12.5px; }
+.field-label { font-size: 11.5px; }
+.field-label > span { font-size: 10.5px; }
+.field-label input, .field-label textarea, .promo-form input { font-size: 13px; }
+.own-divider { font-family: var(--sans); font-size: 10px; letter-spacing: .3px; }
+.own-item-main b { font-size: 12.5px; }
+.own-item-main small { font-size: 11px; }
+.own-empty { font-size: 11.5px; }
+
+/* Детальный разбор */
+.detail-sub { font-size: 11.5px; }
+.detail-price b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.detail-price small { font-size: 10px; }
+.detail-metric small { font-family: var(--sans); font-size: 9.5px; letter-spacing: .2px; color: #8f93a0; }
+.detail-metric b { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.detail-description { font-size: 12.5px; line-height: 1.65; }
+.detail-reasons div { font-size: 12px; }
+.detail-facts small { font-size: 9.5px; letter-spacing: .2px; }
+.detail-facts b { font-size: 11px; }
+.detail-plan { font-size: 11px; }
+.detail-plan b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.detail-locked b { font-size: 12px; }
+.detail-locked span { font-size: 11px; }
+.detail-tools-head b { font-size: 12.5px; }
+.detail-tools-head span { font-size: 10.5px; }
+.checklist-item { font-size: 11px; }
+.checklist-note { font-size: 12px; }
+.detail-tools-actions small { font-size: 10.5px; }
+
+/* Подписка, профиль, обмен, PRO */
+.paywall-used { font-size: 11.5px; }
+.paywall-used b { font-family: var(--sans); font-size: 11px; font-variant-numeric: tabular-nums; }
+.plan-badge { font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: .1px; }
+.plan-period { font-size: 11.5px; }
+.plan-permonth { font-family: var(--sans); font-size: 10.5px; }
+.plan li { font-size: 11.5px; }
+.paywall-fineprint { font-size: 11px; }
+.order-title { font-size: 12.5px; }
+.order-steps { font-size: 11.5px; }
+.order-contact { font-size: 11.5px; }
+.order-contact-empty { font-size: 11px; }
+.order-card { font-size: 11px; }
+.order-card b { font-family: var(--sans); font-size: 13px; font-weight: 600; }
+.order-card small { font-size: 10px; }
+.copy-card-btn { font-size: 10px; }
+.about-box b { font-size: 12.5px; }
+.about-box span { font-size: 11.5px; }
+.attribution { font-size: 11px; }
+.attribution b { font-size: 11.5px; }
+
+.pro-card-head b { font-size: 15px; }
+.pro-card-head span:not(.pro-lock) { font-size: 12px; }
+.pro-status { font-family: var(--sans); font-size: 11px; letter-spacing: .1px; }
+.pro-locked p { font-size: 12px; }
+.compare-hint { font-size: 11.5px; }
+.cmp-cand-top b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.cmp-cand-title { font-size: 12px; }
+.cmp-cand-meta { font-size: 10.5px; }
+.cmp-cand-profit { font-size: 11px; }
+.compare-table { font-size: 11.5px; }
+.compare-table thead th:first-child { font-size: 10px; }
+.cmp-head b { font-size: 11.5px; }
+.cmp-head small { font-size: 10px; }
+.compare-table td:first-child { font-size: 10.5px; }
+.compare-table td small { font-size: 10px; }
+.opp-city { font-size: 11.5px; }
+.opp-budget { font-size: 11px; }
+.opp-budget select { font-size: 11px; }
+.opp-title { font-size: 12.5px; }
+.opp-sub { font-size: 10px; }
+.opp-nums b { font-size: 14px; }
+.opp-nums span, .opp-nums small { font-size: 10px; }
+.opp-nums strong { font-size: 11.5px; }
+.opp-link { font-size: 10.5px; }
+.opp-empty { font-size: 11.5px; }
+
+.exchange-head p { font-size: 12.5px; }
+.ex-field { font-size: 11px; }
+.ex-field input, .ex-field select { font-size: 12px; }
+.ex-summary { font-size: 11.5px; }
+.ex-offer h4 { font-size: 13.5px; font-weight: 600; }
+.ex-price-row b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.ex-price-row span { font-size: 10.5px; }
+.ex-badge { font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: .1px; }
+.ex-cond { font-size: 10px; }
+.ex-topup { font-size: 11px; }
+.ex-desc { font-size: 11.5px; }
+.ex-meta { font-size: 10.5px; }
+.ex-link { font-size: 11px; }
+.ex-empty { font-size: 11.5px; }
+.ex-empty b { font-size: 13px; }
+
+/* Профиль */
+.profile-status-badge { font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: .3px; }
+.profile-status-card > p { font-size: 12px; }
+.profile-metric small { font-family: var(--sans); font-size: 9.5px; letter-spacing: .2px; }
+.profile-metric b { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.profile-account-info { font-size: 11px; }
+.profile-logout-btn { font-size: 10px; }
+.profile-key-hint { font-size: 11px; }
+.profile-tab { font-size: 12px; }
+.auth-field { font-size: 11.5px; }
+.auth-field small { font-size: 10px; }
+.auth-check { font-size: 11px; }
+.auth-alt, .paywall-auth-links { font-size: 11px; }
+.link-btn { font-size: 11px; }
+.form-error { font-size: 11.5px; }
+.viewer-foot { font-family: var(--sans); font-size: 10.5px; letter-spacing: 0; }
+.lightbox-counter { font-family: var(--sans); font-size: 11px; font-variant-numeric: tabular-nums; }
+.lightbox-hint { font-family: var(--sans); font-size: 10.5px; letter-spacing: 0; }
+.toast { font-size: 12px; }
+
+/* ── Иконки внутри старых компонентов ──────────────────────────────────── */
+.search-icon { display: inline-flex; align-items: center; justify-content: center; font-size: inherit; transform: none; transition: color .25s; }
+.catalog-search > span { display: inline-flex; align-items: center; font-size: inherit; }
+.catalog-search > span .ic { width: 17px; height: 17px; }
+.search-field:focus-within .search-icon { transform: none; }
+.search-icon .ic { width: 22px; height: 22px; }
+.clear-input { display: grid; font-size: inherit; }
+.clear-input .ic { width: 14px; height: 14px; }
+.search-submit b { display: inline-flex; align-items: center; font-size: inherit; }
+.search-submit:hover b { transform: none; }
+.city-filter > span { display: inline-flex; align-items: center; font-size: inherit; }
+.ghost-btn > span { display: inline-flex; align-items: center; font-size: inherit; }
+.note-i { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 0; font-size: inherit; color: #c6a76b; }
+.note-i .ic { width: 15px; height: 15px; }
+.pro-lock { display: inline-flex; align-items: center; gap: 5px; font-family: var(--sans); }
+.pro-lock .ic { width: 12px; height: 12px; }
+.model-arrow { display: inline-flex; align-items: center; font-size: inherit; }
+.model-arrow .ic { width: 15px; height: 15px; }
+.cat-exchange, .cat-compare { display: inline-grid; place-items: center; font-size: inherit; line-height: 1; }
+.cat-exchange .ic, .cat-compare .ic { width: 16px; height: 16px; }
+.fav-btn .ic, .cat-fav-btn .ic { width: 15px; height: 15px; }
+.fav-btn, .cat-fav-btn { font-size: inherit; line-height: 1; }
+.alert-kind { display: inline-flex; align-items: center; gap: 5px; }
+.alert-kind .ic { width: 13px; height: 13px; }
+.deal-photo-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.deal-photo-btn .ic { width: 11px; height: 11px; }
+.modal-close .ic { width: 18px; height: 18px; }
+.own-delete .ic { width: 15px; height: 15px; }
+.profile-status-icon { display: inline-flex; align-items: center; }
+.profile-status-icon .ic { width: 21px; height: 21px; }
+.profile-status-card.is-active .profile-status-icon, .profile-status-card.is-revoked .profile-status-icon { text-shadow: none; }
+.pass-toggle { display: inline-flex; align-items: center; justify-content: center; font-size: inherit; }
+.pass-toggle .ic { width: 16px; height: 16px; }
+.detail-plan i { display: inline-flex; align-items: center; }
+.detail-plan i .ic { width: 13px; height: 13px; }
+.detail-fav .ic { width: 15px; height: 15px; }
+.detail-locked b { display: flex; align-items: center; gap: 6px; }
+.detail-locked b .ic { width: 14px; height: 14px; }
+.exchange-icon .ic { width: 23px; height: 23px; }
+.exchange-submit b { display: inline-flex; align-items: center; font-size: inherit; }
+.exchange-details > .exchange-toggle { width: min(1220px, calc(100% - 44px)); margin: 0 auto; padding: 15px 2px; }
+.exchange-toggle i { display: inline-flex; align-items: center; }
+.exchange-details[open] .exchange-toggle i { transform: rotate(180deg); }
+@media (max-width: 700px) { .exchange-details > .exchange-toggle { width: calc(100% - 28px); } }
+.lightbox-close, .lightbox-nav { font-size: inherit; }
+.lightbox-close .ic { width: 21px; height: 21px; }
+.lightbox-nav .ic { width: 26px; height: 26px; }
+.alert-link, .ex-link, .opp-link, .cmp-link { display: inline-flex; align-items: center; gap: 3px; }
+.alert-link .ic, .ex-link .ic, .opp-link .ic, .cmp-link .ic { width: 12px; height: 12px; vertical-align: 0; }
+.text-btn .ic { vertical-align: -2px; }
+.model-badges span { font-family: var(--sans); }
+.quota-dots .infinity { font-family: var(--sans); }

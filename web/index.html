@@ -3,12 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#08090c" />
+    <meta name="theme-color" content="#f4f3ef" />
     <meta name="description" content="FlipScope — лучший помощник перекупщика: поиск недооценённых смартфонов 2020–2026, сравнение с рынком, маржа, риски, фото из Авито и фильтр по городу. Начни путь в перекупе — 5 поисков бесплатно." />
     <title>FlipScope — лучший помощник перекупщика</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111318'/%3E%3Crect x='7' y='16' width='4' height='8' rx='1' fill='%23c4ee69'/%3E%3Crect x='14' y='11' width='4' height='13' rx='1' fill='%23c4ee69'/%3E%3Crect x='21' y='6' width='4' height='18' rx='1' fill='%23c4ee69'/%3E%3C/svg%3E" />
+    <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/assets/icons/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/assets/icons/favicon.ico" sizes="any" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/assets/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png" />
+    <link rel="preload" href="/assets/fonts/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/assets/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="FlipScope" />
     <link rel="preload" href="/assets/phones/iphone15-hero.webp" as="image" type="image/webp" />
@@ -54,7 +58,7 @@
         <div class="hero-grid-bg" aria-hidden="true"></div>
         <div class="container hero-inner">
           <div class="hero-copy">
-            <div class="eyebrow reveal">АНАЛИЗ РЫНКА СМАРТФОНОВ <span class="eyebrow-new">5 ПОИСКОВ БЕСПЛАТНО</span></div>
+            <div class="eyebrow reveal">Анализ рынка смартфонов <span class="eyebrow-new">5 поисков бесплатно</span></div>
             <h1 class="reveal" style="--delay:.06s">Находи телефоны<br /><em>ниже рынка.</em></h1>
             <div class="hero-slogans reveal" style="--delay:.09s">
               <span><i>01</i> Начни путь в перекупе</span>
@@ -68,10 +72,10 @@
               <div><b>15</b><span>брендов</span></div>
             </div>
             <div class="hero-trust reveal" style="--delay:.2s">
-              <span><i>✓</i> без карты</span>
-              <span><i>✓</i> расчёт за секунду</span>
-              <span><i>✓</i> фото и доставка</span>
-              <span><i>✓</i> защита подписки</span>
+              <span><i aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-check"></use></svg></i> без карты</span>
+              <span><i aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-check"></use></svg></i> расчёт за секунду</span>
+              <span><i aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-check"></use></svg></i> фото и доставка</span>
+              <span><i aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-check"></use></svg></i> защита подписки</span>
             </div>
           </div>
 
@@ -90,7 +94,7 @@
           <div class="search-panel reveal" id="search-panel">
             <div class="search-head">
               <div>
-                <div class="eyebrow small">ПОИСК ВЫГОДНЫХ ПРЕДЛОЖЕНИЙ</div>
+                <div class="eyebrow small">Поиск выгодных предложений</div>
                 <h2>Что ищем<span>?</span></h2>
               </div>
               <div class="quota-box" id="quota-box" aria-live="polite">
@@ -101,14 +105,14 @@
 
             <form class="search-form" id="search-form" autocomplete="off" novalidate>
               <label class="search-field" for="search-input">
-                <span class="search-icon" aria-hidden="true">⌕</span>
+                <span class="search-icon" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-search"></use></svg></span>
                 <input id="search-input" name="query" type="search" maxlength="120" placeholder="Например, iPhone 16 Pro 256GB или Galaxy S24 Ultra" aria-label="Модель или запрос" />
-                <button type="button" class="clear-input hidden" id="clear-input" aria-label="Очистить">×</button>
+                <button type="button" class="clear-input hidden" id="clear-input" aria-label="Очистить"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
               </label>
               <button type="submit" class="search-submit" id="search-button">
                 <span class="submit-spinner" aria-hidden="true"></span>
                 <span id="search-button-label">Найти выгодные</span>
-                <b aria-hidden="true">→</b>
+                <b aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-arrow-right"></use></svg></b>
               </button>
             </form>
 
@@ -131,15 +135,15 @@
                   <button type="button" class="source-btn" data-source="own" role="tab" aria-selected="false">Мои объявления <i id="source-own-count">0</i></button>
                 </div>
                 <label class="city-filter" title="Фильтр по городу для поиска и каталога">
-                  <span aria-hidden="true">⌖</span>
+                  <span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-pin"></use></svg></span>
                   <select id="city-select" aria-label="Город для поиска и каталога"><option value="">Все города</option></select>
                 </label>
               </div>
-              <button type="button" class="ghost-btn" data-open-own><span>＋</span> Добавить / импортировать</button>
+              <button type="button" class="ghost-btn" data-open-own><span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-plus"></use></svg></span> Добавить / импортировать</button>
             </div>
 
             <div class="search-note" id="search-note">
-              <span class="note-i">i</span>
+              <span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span>
               <span id="search-note-text">Демо-режим: 35 синтетических объявлений для проверки логики. Это не реальные лоты Авито.</span>
               <span class="freshness" id="freshness"></span>
             </div>
@@ -149,7 +153,7 @@
           <div class="models-strip reveal" id="models" style="--delay:.08s">
             <div class="strip-head">
               <div>
-                <div class="eyebrow small">МОДЕЛИ В ПОДБОРКЕ</div>
+                <div class="eyebrow small">Модели в подборке</div>
                 <h3>Выбери телефон — покажем, что по нему есть</h3>
               </div>
               <span class="strip-hint">клик по карточке — сразу поиск по выбранному источнику</span>
@@ -161,7 +165,7 @@
           <section class="alerts-strip hidden" id="alerts-strip" aria-label="Сигналы монитора">
             <div class="strip-head alerts-head">
               <div>
-                <div class="eyebrow small">СИГНАЛЫ МОНИТОРА</div>
+                <div class="eyebrow small">Сигналы монитора</div>
                 <h3>Свежие находки — <span id="alerts-count">0</span></h3>
               </div>
               <span class="strip-hint" id="alerts-hint">Telegram пока не настроен — сигналы показаны здесь</span>
@@ -194,17 +198,17 @@
         <div class="container">
           <div class="catalog-head">
             <div>
-              <div class="eyebrow small">КАТАЛОГ РЕСЕЙЛА</div>
+              <div class="eyebrow small">Каталог ресейла</div>
               <h2>Все модели из базы<span>.</span></h2>
               <p id="catalog-summary">Загружаем каталог…</p>
             </div>
             <div class="catalog-tools">
               <label class="city-filter catalog-city-filter" title="Фильтр каталога по городу">
-                <span aria-hidden="true">⌖</span>
+                <span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-pin"></use></svg></span>
                 <select id="catalog-city" aria-label="Город каталога"><option value="">Все города</option></select>
               </label>
               <label class="catalog-search">
-                <span aria-hidden="true">⌕</span>
+                <span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-search"></use></svg></span>
                 <input id="catalog-search" type="search" maxlength="60" placeholder="Найти: vivo x300, s25, redmi…" aria-label="Поиск по каталогу" />
               </label>
             </div>
@@ -214,7 +218,7 @@
             <label class="cat-price-filter"><span>Цена, ₽</span><input id="catalog-min-price" type="number" min="0" step="500" inputmode="numeric" placeholder="от" aria-label="Минимальная цена" /></label>
             <label class="cat-price-filter"><span>до</span><input id="catalog-max-price" type="number" min="0" step="500" inputmode="numeric" placeholder="до" aria-label="Максимальная цена" /></label>
             <label class="city-filter catalog-sort-filter" title="Сортировка каталога">
-              <span aria-hidden="true">↕</span>
+              <span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-sliders"></use></svg></span>
               <select id="catalog-sort" aria-label="Сортировка каталога">
                 <option value="popular">Сначала популярные</option>
                 <option value="price_asc">Цена: сначала дешёвые</option>
@@ -223,7 +227,7 @@
                 <option value="cities">Больше городов</option>
               </select>
             </label>
-            <button type="button" class="catalog-fav-toggle" id="catalog-fav-toggle" aria-pressed="false">♥ Избранное <span id="catalog-fav-count">0</span></button>
+            <button type="button" class="catalog-fav-toggle" id="catalog-fav-toggle" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-heart"></use></svg> Избранное <span id="catalog-fav-count">0</span></button>
             <button type="button" class="catalog-reset-btn hidden" id="catalog-reset">Сбросить фильтры</button>
           </div>
           <div class="catalog-grid" id="catalog-grid"></div>
@@ -242,7 +246,7 @@
         <div class="container">
           <div class="pro-head reveal">
             <div>
-              <div class="eyebrow small">ИНСТРУМЕНТЫ ПЕРЕКУПА <span class="pro-badge">PRO</span></div>
+              <div class="eyebrow small">Инструменты перекупа <span class="pro-badge">PRO</span></div>
               <h2>Сравнение и горячие возможности<span>.</span></h2>
               <p>Сравни варианты одного телефона и посмотри, где заработать сегодня. Эти инструменты открываются по подписке — кнопка ниже покажет, что внутри.</p>
             </div>
@@ -255,7 +259,7 @@
                 <b>Сравнение вариантов одного телефона</b>
                 <span>цена, состояние, продавец, доставка и вложения — в одной таблице</span>
               </div>
-              <span class="pro-lock" id="compare-lock">🔒 PRO</span>
+              <span class="pro-lock" id="compare-lock"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-lock"></use></svg> PRO</span>
             </div>
             <div class="pro-locked" id="compare-locked">
               <p>Введи модель — покажем до 14 лотов, дадим отметить до 4 и сравним: что дешевле, где выше маржа, лучше состояние и есть ли доставка. Видно, за что реально стоит торговаться.</p>
@@ -281,7 +285,7 @@
                 <b>Где заработать сегодня</b>
                 <span>топ лотов по марже из всей базы — с городом, доставкой и продавцом</span>
               </div>
-              <span class="pro-lock" id="opp-lock">🔒 PRO</span>
+              <span class="pro-lock" id="opp-lock"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-lock"></use></svg> PRO</span>
             </div>
             <div class="pro-locked" id="opp-locked">
               <p>Топ-9 недооценённых лотов по всей России: цена, рынок, маржа, ROI, состояние, доставка и ссылка на Авито. Можно ограничить бюджет и выбрать город.</p>
@@ -315,17 +319,17 @@
             <span class="beta-pill">BETA</span>
             <span>Обмен телефонами</span>
             <small>свой телефон → нужный, в твоём городе</small>
-            <i aria-hidden="true">＋</i>
+            <i aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-chevron-down"></use></svg></i>
           </summary>
         <div class="container">
           <div class="exchange-panel reveal">
             <div class="exchange-head">
               <div>
-                <div class="eyebrow small">ОБМЕН ТЕЛЕФОНАМИ</div>
+                <div class="eyebrow small">Обмен телефонами</div>
                 <h2>Поменяй свой телефон на нужный<span>.</span></h2>
                 <p>Укажи, что отдаёшь, состояние, желаемый телефон и город — покажем подходящие предложения в твоём городе и посчитаем доплату.</p>
               </div>
-              <div class="exchange-icon" aria-hidden="true">⇄</div>
+              <div class="exchange-icon" aria-hidden="true"><svg class="ic ic-lg" aria-hidden="true"><use href="/assets/icons/ui.svg#i-repeat"></use></svg></div>
             </div>
             <form class="exchange-form" id="exchange-form" novalidate>
               <label class="ex-field">Мой телефон
@@ -347,9 +351,9 @@
                 <input id="ex-city" list="city-options" maxlength="80" placeholder="Например, Москва" required />
                 <datalist id="city-options"></datalist>
               </label>
-              <button type="submit" class="btn btn-lime exchange-submit" id="exchange-submit">Найти обмен <b>⇄</b></button>
+              <button type="submit" class="btn btn-lime exchange-submit" id="exchange-submit">Найти обмен <b aria-hidden="true"><svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-repeat"></use></svg></b></button>
             </form>
-            <div class="exchange-note"><span class="note-i">i</span><span>Ищем объявления о продаже нужной модели в выбранном городе. Если продавец пишет «обмен» или «мена» — помечаем «Готов к обмену». Доплата — разница между ценой лота и оценкой твоего телефона.</span></div>
+            <div class="exchange-note"><span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span><span>Ищем объявления о продаже нужной модели в выбранном городе. Если продавец пишет «обмен» или «мена» — помечаем «Готов к обмену». Доплата — разница между ценой лота и оценкой твоего телефона.</span></div>
             <div class="exchange-results hidden" id="exchange-results"></div>
           </div>
         </div>
@@ -361,25 +365,25 @@
         <div class="container">
           <div class="results-head">
             <div>
-              <div class="eyebrow small">РЕЗУЛЬТАТЫ ПОИСКА</div>
+              <div class="eyebrow small">Результаты поиска</div>
               <h2 id="results-title">Подбираем выгодные предложения</h2>
               <p id="results-subtitle"></p>
             </div>
-            <button type="button" class="soft-btn" id="search-again"><span>↑</span> Изменить запрос</button>
+            <button type="button" class="soft-btn" id="search-again"><span aria-hidden="true"><svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-arrow-up"></use></svg></span> Изменить запрос</button>
           </div>
 
           <div class="result-stats" id="result-stats">
             <div class="rstat reveal">
-              <small>НАЙДЕНО</small><b id="rstat-visible">0</b><span>прошли отбор</span>
+              <small>Найдено</small><b id="rstat-visible">0</b><span>прошли отбор</span>
             </div>
             <div class="rstat rstat-accent reveal" style="--delay:.05s">
-              <small>ГОРЯЧИХ</small><b id="rstat-hot">0</b><span>можно брать</span>
+              <small>Горячих</small><b id="rstat-hot">0</b><span>можно брать</span>
             </div>
             <div class="rstat reveal" style="--delay:.1s">
-              <small>СРЕДНЯЯ МАРЖА</small><b id="rstat-margin">—</b><span>после расходов</span>
+              <small>Средняя маржа</small><b id="rstat-margin">—</b><span>после расходов</span>
             </div>
             <div class="rstat reveal" style="--delay:.15s">
-              <small>ОТСЕЯНО</small><b id="rstat-skip">0</b><span>риск или мало данных</span>
+              <small>Отсеяно</small><b id="rstat-skip">0</b><span>риск или мало данных</span>
             </div>
           </div>
 
@@ -408,7 +412,7 @@
                 </label>
                 <label class="rf-check"><input id="rf-photo" type="checkbox" /> <span>с фото</span></label>
                 <label class="rf-check"><input id="rf-delivery" type="checkbox" /> <span>доставка</span></label>
-                <label class="rf-check"><input id="rf-favorites" type="checkbox" /> <span>♥ избранное</span></label>
+                <label class="rf-check"><input id="rf-favorites" type="checkbox" /> <span><svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-heart"></use></svg> избранное</span></label>
                 <label class="rf-field rf-sort"><span>Сортировка</span>
                   <select id="rf-sort" aria-label="Сортировка результатов">
                     <option value="smart">по потенциалу</option>
@@ -431,7 +435,7 @@
               </div>
 
               <div class="no-results hidden" id="no-results">
-                <div class="no-results-icon">⌕</div>
+                <div class="no-results-icon" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-search"></use></svg></div>
                 <b id="no-results-title">Ничего не нашлось</b>
                 <span id="no-results-text">Попробуй другую модель или переключись на демо-базу.</span>
                 <div class="no-results-actions">
@@ -445,18 +449,18 @@
 
             <aside class="results-aside">
               <div class="insight-card reveal" id="insight-card">
-                <div class="insight-top"><span>РАЗБОР ЛИДЕРА</span><span class="live-tag"><i></i> ТОП</span></div>
+                <div class="insight-top"><span>Разбор лидера</span><span class="live-tag"><i></i> Лидер</span></div>
                 <div id="insight-body"></div>
               </div>
 
               <div class="how-card reveal" style="--delay:.08s">
-                <div class="insight-top"><span>КАК СЧИТАЕМ</span></div>
+                <div class="insight-top"><span>Как считаем</span></div>
                 <ol class="how-steps">
                   <li><b>01</b><div><strong>Сравниваем с рынком</strong><span>Медиана похожих объявлений той же модели и памяти.</span></div></li>
                   <li><b>02</b><div><strong>Корректируем цену</strong><span>Реф, eSIM, АКБ и комплект меняют справедливую цену.</span></div></li>
                   <li><b>03</b><div><strong>Считаем маржу и риски</strong><span>Торг, расходы, предоплата и отзывы продавца.</span></div></li>
                 </ol>
-                <button type="button" class="text-btn" data-open-about>Подробнее о методике ↗</button>
+                <button type="button" class="text-btn" data-open-about>Подробнее о методике <svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-arrow-up-right"></use></svg></button>
               </div>
             </aside>
           </div>
@@ -496,10 +500,10 @@
       <div class="modal-shell">
         <div class="modal-head">
           <div>
-            <div class="eyebrow small">СВОЯ ВЫБОРКА</div>
+            <div class="eyebrow small">Своя выборка</div>
             <h2>Мои объявления<span>.</span></h2>
           </div>
-          <button type="button" class="modal-close" data-close="own-modal" aria-label="Закрыть">×</button>
+          <button type="button" class="modal-close" data-close="own-modal" aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
         </div>
         <p class="modal-intro">Добавь объявления вручную или импортируй JSON. Они сохраняются только в этом браузере. Для расчёта рынка нужно минимум 4 похожих телефона той же модели и памяти.</p>
 
@@ -530,12 +534,12 @@
             <input name="url" type="url" maxlength="500" placeholder="https://www.avito.ru/…" />
           </label>
           <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" id="import-json-btn">⇧ Импортировать JSON</button>
-            <button type="submit" class="btn btn-lime" id="save-listing-btn">Добавить в выборку <b>＋</b></button>
+            <button type="button" class="btn btn-ghost" id="import-json-btn"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-upload"></use></svg> Импортировать JSON</button>
+            <button type="submit" class="btn btn-lime" id="save-listing-btn">Добавить в выборку <b aria-hidden="true"><svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-plus"></use></svg></b></button>
           </div>
         </form>
 
-        <div class="own-divider"><span>В ВЫБОРКЕ</span><i></i></div>
+        <div class="own-divider"><span>В выборке</span><i></i></div>
         <div class="own-list" id="own-list"></div>
         <div class="own-empty hidden" id="own-empty">Пока пусто. Добавь первое объявление — оно появится здесь.</div>
       </div>
@@ -551,10 +555,10 @@
       <div class="modal-shell">
         <div class="modal-head">
           <div>
-            <div class="eyebrow small" id="paywall-eyebrow">ПОДПИСКА FLIPSCOPE</div>
+            <div class="eyebrow small" id="paywall-eyebrow">Подписка FlipScope</div>
             <h2 id="paywall-title">Открой безлимит<span>.</span></h2>
           </div>
-          <button type="button" class="modal-close" data-close="paywall-modal" aria-label="Закрыть">×</button>
+          <button type="button" class="modal-close" data-close="paywall-modal" aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
         </div>
         <p class="modal-intro" id="paywall-intro">Оплата вручную: напиши владельцу, переведи деньги на карту и получи код активации.</p>
 
@@ -568,7 +572,7 @@
 
         <div class="plans">
           <article class="plan plan-featured">
-            <div class="plan-badge">30 ДНЕЙ</div>
+            <div class="plan-badge">30 дней</div>
             <div class="plan-period">Месяц</div>
             <div class="plan-price"><span id="plan-price-30">149</span> <small>₽</small></div>
             <ul>
@@ -576,10 +580,10 @@
               <li>Все модели и разборы сделок</li>
               <li>Свои объявления и импорт JSON</li>
             </ul>
-            <button type="button" class="btn btn-lime plan-buy" data-order-plan="30">Заказать <b>→</b></button>
+            <button type="button" class="btn btn-lime plan-buy" data-order-plan="30">Заказать <b aria-hidden="true"><svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-arrow-right"></use></svg></b></button>
           </article>
           <article class="plan">
-            <div class="plan-badge plan-badge-muted">90 ДНЕЙ</div>
+            <div class="plan-badge plan-badge-muted">90 дней</div>
             <div class="plan-period">3 месяца</div>
             <div class="plan-price"><span id="plan-price-90">399</span> <small>₽</small></div>
             <div class="plan-permonth" id="plan-permonth">133 ₽ в месяц</div>
@@ -587,7 +591,7 @@
               <li>Всё из месячной подписки</li>
               <li id="plan-save-90">Экономия 48 ₽</li>
             </ul>
-            <button type="button" class="btn btn-ghost plan-buy" data-order-plan="90">Заказать <b>→</b></button>
+            <button type="button" class="btn btn-ghost plan-buy" data-order-plan="90">Заказать <b aria-hidden="true"><svg class="ic ic-sm" aria-hidden="true"><use href="/assets/icons/ui.svg#i-arrow-right"></use></svg></b></button>
           </article>
         </div>
 
@@ -618,7 +622,7 @@
           <button type="button" class="link-btn" data-open-profile-tab="register">Регистрация по коду</button>
         </div>
 
-        <div class="paywall-fineprint"><span class="note-i">i</span><span>Оплата идёт напрямую владельцу на карту, сайт не списывает деньги сам. Код привязывается к аккаунту (логин и пароль) и срабатывает один раз. Для проверки интерфейса можно ввести <b>DEMO</b>.</span></div>
+        <div class="paywall-fineprint"><span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span><span>Оплата идёт напрямую владельцу на карту, сайт не списывает деньги сам. Код привязывается к аккаунту (логин и пароль) и срабатывает один раз. Для проверки интерфейса можно ввести <b>DEMO</b>.</span></div>
       </div>
     </dialog>
 
@@ -627,16 +631,16 @@
       <div class="modal-shell">
         <div class="modal-head">
           <div>
-            <div class="eyebrow small">ПРОФИЛЬ</div>
+            <div class="eyebrow small">Профиль</div>
             <h2 id="profile-title">Профиль<span>.</span></h2>
           </div>
-          <button type="button" class="modal-close" data-close="profile-modal" aria-label="Закрыть">×</button>
+          <button type="button" class="modal-close" data-close="profile-modal" aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
         </div>
 
         <div class="profile-status-card" id="profile-status-card">
           <div class="profile-status-top">
-            <span class="profile-status-badge" id="profile-status-badge">БЕЗ ПОДПИСКИ</span>
-            <span class="profile-status-icon" id="profile-status-icon" aria-hidden="true">○</span>
+            <span class="profile-status-badge" id="profile-status-badge">Без подписки</span>
+            <span class="profile-status-icon" id="profile-status-icon" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span>
           </div>
           <p id="profile-status-text">У вас пока нет активной подписки.</p>
           <div class="profile-metrics">
@@ -669,7 +673,7 @@
             <label class="auth-field"><span>Пароль</span>
               <span class="pass-wrap">
                 <input id="profile-login-pass" type="password" maxlength="72" placeholder="Твой пароль" aria-label="Пароль аккаунта" autocomplete="current-password" />
-                <button type="button" class="pass-toggle" data-pass-toggle="profile-login-pass" aria-label="Показать пароль" title="Показать пароль">👁</button>
+                <button type="button" class="pass-toggle" data-pass-toggle="profile-login-pass" aria-label="Показать пароль" title="Показать пароль"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-eye"></use></svg></button>
               </span>
             </label>
             <div class="form-error hidden" id="login-error" role="alert"></div>
@@ -697,13 +701,13 @@
             <label class="auth-field"><span>Пароль <small>от 6 символов</small></span>
               <span class="pass-wrap">
                 <input id="profile-password-input" type="password" maxlength="72" placeholder="Придумай пароль" aria-label="Пароль для регистрации" autocomplete="new-password" />
-                <button type="button" class="pass-toggle" data-pass-toggle="profile-password-input" aria-label="Показать пароль" title="Показать пароль">👁</button>
+                <button type="button" class="pass-toggle" data-pass-toggle="profile-password-input" aria-label="Показать пароль" title="Показать пароль"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-eye"></use></svg></button>
               </span>
             </label>
             <label class="auth-field"><span>Повтор пароля</span>
               <span class="pass-wrap">
                 <input id="profile-password2-input" type="password" maxlength="72" placeholder="Повтори пароль" aria-label="Повтор пароля" autocomplete="new-password" />
-                <button type="button" class="pass-toggle" data-pass-toggle="profile-password2-input" aria-label="Показать пароль" title="Показать пароль">👁</button>
+                <button type="button" class="pass-toggle" data-pass-toggle="profile-password2-input" aria-label="Показать пароль" title="Показать пароль"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-eye"></use></svg></button>
               </span>
             </label>
             <label class="auth-check"><input type="checkbox" id="profile-show-pass" /> <span>Показать пароли</span></label>
@@ -731,11 +735,11 @@
         </div>
 
         <div class="profile-actions">
-          <a class="btn btn-lime hidden" id="profile-contact-btn" target="_blank" rel="noopener noreferrer">СВЯЗАТЬСЯ С ВЛАДЕЛЬЦЕМ</a>
+          <a class="btn btn-lime hidden" id="profile-contact-btn" target="_blank" rel="noopener noreferrer">Связаться с владельцем</a>
           <button type="button" class="btn btn-ghost" id="profile-buy-btn">Оформить подписку</button>
           <button type="button" class="btn btn-ghost" data-close="profile-modal">Закрыть</button>
         </div>
-        <div class="paywall-fineprint"><span class="note-i">i</span><span>Подписка привязана к аккаунту (логин и пароль): не потеряется при очистке cookies, а код нельзя передать другому человеку. Максимум одно активное устройство на аккаунт. Оплата — напрямую владельцу на карту.</span></div>
+        <div class="paywall-fineprint"><span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span><span>Подписка привязана к аккаунту (логин и пароль): не потеряется при очистке cookies, а код нельзя передать другому человеку. Максимум одно активное устройство на аккаунт. Оплата — напрямую владельцу на карту.</span></div>
       </div>
     </dialog>
 
@@ -744,10 +748,10 @@
       <div class="modal-shell viewer-shell">
         <div class="modal-head">
           <div>
-            <div class="eyebrow small">3D-ПРОСМОТР</div>
+            <div class="eyebrow small">3D-просмотр</div>
             <h2 id="viewer-title">Модель<span>.</span></h2>
           </div>
-          <button type="button" class="modal-close" data-close="viewer-modal" aria-label="Закрыть">×</button>
+          <button type="button" class="modal-close" data-close="viewer-modal" aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
         </div>
         <div class="viewer-stage" id="viewer-stage">
           <div class="viewer-loading">Загружаем 3D-модель…</div>
@@ -764,10 +768,10 @@
       <div class="modal-shell about-shell">
         <div class="modal-head">
           <div>
-            <div class="eyebrow small">О ПРОЕКТЕ</div>
+            <div class="eyebrow small">О проекте</div>
             <h2>Анализируй. Проверяй. Решай<span>.</span></h2>
           </div>
-          <button type="button" class="modal-close" data-close="about-modal" aria-label="Закрыть">×</button>
+          <button type="button" class="modal-close" data-close="about-modal" aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
         </div>
         <p class="modal-intro">FlipScope — прототип инструмента для перекупов смартфонами. Он сравнивает одинаковые модели и конфигурации, оценивает возможную цену перепродажи, расходы, маржу и простые признаки риска.</p>
         <div class="about-grid">
@@ -790,12 +794,12 @@
 
     <!-- LIGHTBOX: просмотр фото без перехода на Авито -->
     <div class="lightbox hidden" id="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фотографий объявления">
-      <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Закрыть просмотр">×</button>
-      <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="Предыдущее фото">‹</button>
+      <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Закрыть просмотр"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
+      <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="Предыдущее фото"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-chevron-left"></use></svg></button>
       <div class="lightbox-stage" id="lightbox-stage">
         <img id="lightbox-img" alt="Фото объявления" draggable="false" />
       </div>
-      <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="Следующее фото">›</button>
+      <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="Следующее фото"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-chevron-right"></use></svg></button>
       <div class="lightbox-bar">
         <span class="lightbox-counter" id="lightbox-counter">1 / 1</span>
         <div class="lightbox-thumbs" id="lightbox-thumbs"></div>

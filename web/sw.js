@@ -1,5 +1,5 @@
 /* FlipScope PWA: оболочка приложения кэшируется, API и админка — всегда из сети. */
-const VERSION = "flipscope-v1.1.0";
+const VERSION = "flipscope-v1.2.0";
 const SHELL = [
   "/",
   "/index.html",
@@ -7,8 +7,12 @@ const SHELL = [
   "/app.js",
   "/viewer3d.js",
   "/manifest.webmanifest",
+  "/assets/icons/favicon.svg",
+  "/assets/icons/ui.svg",
   "/assets/icons/icon-192.png",
   "/assets/icons/icon-512.png",
+  "/assets/fonts/golos-text-cyrillic.woff2",
+  "/assets/fonts/golos-text-latin.woff2",
 ];
 const NETWORK_FIRST = new Set(["/styles.css", "/app.js", "/viewer3d.js", "/manifest.webmanifest"]);
 
