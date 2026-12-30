@@ -1822,6 +1822,7 @@
     const tierLabel = TIER_LABEL[deal.tier] || deal.tier;
     const image = configImage(deal.config);
     const photos = listingPhotos(listing);
+    detailPhotos = photos;
     let thumb;
     if (photos.length) {
       const mainUrl = escapeHtml(photos[0]);
@@ -2008,6 +2009,7 @@
   };
   const proState = { oppLoaded: false, oppLoading: false, compareQuery: "", compareItems: [], compareSelected: new Set(), compareMeta: null };
   let currentDetailId = "";
+  let detailPhotos = [];
   let activeViewer = null;
   let catalogRequestId = 0;
 
@@ -2557,14 +2559,25 @@
     lightbox.index = Math.max(0, Math.min(Number(index) || 0, list.length - 1));
     lightbox.alt = alt || "Фото объявления";
     renderLightbox();
-    $("#lightbox").classList.remove("hidden");
+    const box = $("#lightbox");
+    box.classList.remove("hidden");
+    // Лайтбокс — тоже <dialog>: showModal() поднимает его в верхний слой поверх карточки лота.
+    if (typeof box.showModal === "function") {
+      if (!box.open) box.showModal();
+    } else {
+      box.setAttribute("open", "");
+    }
     document.body.classList.add("lightbox-open");
     $("#lightbox-close").focus({ preventScroll: true });
   }
 
   function closeLightbox() {
     const box = $("#lightbox");
-    if (box) box.classList.add("hidden");
+    if (box) {
+      if (box.open && typeof box.close === "function") box.close();
+      else box.removeAttribute("open");
+      box.classList.add("hidden");
+    }
     document.body.classList.remove("lightbox-open");
   }
 
@@ -3450,8 +3463,11 @@
       const mainPhoto = event.target.closest("#detail-main-photo");
       if (mainPhoto) {
         const galleryPhotos = $$(".detail-thumb-btn").map((button) => button.dataset.gallerySrc).filter(Boolean);
+        // Если фото одно (миниатюр нет) — всё равно открываем просмотр по клику на главное фото.
+        const fallbackPhotos = detailPhotos.length ? detailPhotos : [mainPhoto.getAttribute("src") || mainPhoto.src].filter(Boolean);
+        const list = galleryPhotos.length ? galleryPhotos : fallbackPhotos;
         const activeIndex = $$(".detail-thumb-btn").findIndex((button) => button.classList.contains("active"));
-        if (galleryPhotos.length) openLightbox(galleryPhotos, Math.max(0, activeIndex), mainPhoto.alt || "Фото объявления");
+        if (list.length) openLightbox(list, Math.max(0, activeIndex), mainPhoto.alt || "Фото объявления");
         return;
       }
       const openOwn = event.target.closest("[data-open-own]");
@@ -3756,6 +3772,10 @@
       renderCatalog();
     });
     $("#viewer-modal").addEventListener("close", closeViewer);
+    $("#lightbox").addEventListener("close", () => {
+      $("#lightbox")?.classList.add("hidden");
+      document.body.classList.remove("lightbox-open");
+    });
     $("#exchange-details").addEventListener("toggle", (event) => {
       if (event.target.open) $("#ex-give").focus({ preventScroll: true });
     });

@@ -347,7 +347,15 @@ def _parse_apple(text: str) -> tuple[str, str] | None:
     if mx:
         variant = {"xr": "XR", "xs": "XS", "xs max": "XS Max", "x": "X"}[re.sub(r"\s+", " ", mx.group(1))]
         return "Apple", f"iPhone {variant}"
-    ms = re.search(r"(?:iphone|айфон)\s*(6|5)\s*s(?![a-z0-9])(?:\s*(plus)(?![a-z]))?", text)
+    # iPhone 5c — отдельная модель, а не «iPhone 5».
+    mc = re.search(r"(?:iphone|айфон)\s*([45])\s*c(?![a-z0-9])", text)
+    if mc:
+        return "Apple", f"iPhone {mc.group(1)}c"
+    # iPhone 3GS
+    mg = re.search(r"(?:iphone|айфон)\s*3\s*gs(?![a-z0-9])", text)
+    if mg:
+        return "Apple", "iPhone 3GS"
+    ms = re.search(r"(?:iphone|айфон)\s*([456])\s*s(?![a-z0-9])(?:\s*(plus)(?![a-z]))?", text)
     if ms:
         return "Apple", f"iPhone {ms.group(1)}s" + (" Plus" if ms.group(2) else "")
     m = re.search(
@@ -355,9 +363,11 @@ def _parse_apple(text: str) -> tuple[str, str] | None:
         text,
     )
     if not m:
-        se = re.search(r"(?:iphone|айфон)\s*se(?:\s*([23])(?!\d))?(?![a-z])", text)
+        se = re.search(r"(?:iphone|айфон)\s*se(?:\s*(20\d{2}|[123])(?!\d))?(?![a-z])", text)
         if se:
-            return "Apple", "iPhone SE" + (f" {se.group(1)}" if se.group(1) else "")
+            raw = se.group(1) or ""
+            gen = {"2020": "2", "2022": "3", "2016": ""}.get(raw, raw)
+            return "Apple", "iPhone SE" + (f" {gen}" if gen else "")
         return None
     number = m.group(1)
     variant_raw = (m.group(2) or "").replace(" ", "")
@@ -369,6 +379,8 @@ def _parse_apple(text: str) -> tuple[str, str] | None:
 def _parse_samsung(text: str) -> tuple[str, str] | None:
     if not any(k in text for k in ("samsung", "galaxy", "самсунг", "галакси")):
         return None
+    if re.search(r"(?:galaxy|галакси)\s*fold\b", text):
+        return "Samsung", "Galaxy Fold"
     m = re.search(
         r"(?:galaxy|галакси)\s*(s\s*\d{1,2}|a\s*\d{1,2}|m\s*\d{1,2}|note\s*\d{1,2}|"
         r"z\s*fold\s*\d?|z\s*flip\s*\d?)(?:\s*(ultra|plus|fe|edge|\+))?",
@@ -406,8 +418,9 @@ def _parse_xiaomi(text: str) -> tuple[str, str] | None:
     if not any(k in text for k in ("xiaomi", "redmi", "poco", "сяоми", "редми", "поко")):
         return None
     m = re.search(
-        r"(redmi(?:\s*note)?\s*\d{1,2}[a-z]?(?:\s*pro\+?(?:\s*plus)?|\s*plus)?|"
-        r"poco\s*[a-z]?\d{1,2}[a-z]?(?:\s*pro\+?)?|"
+        r"(redmi(?:\s*note)?\s*\d{1,2}[a-z]?(?:\s*pro\+?(?:\s*plus)?|\s*plus|\s*ultra)?|"
+        r"redmi\s*turbo\s*\d{1,2}(?:\s*pro)?|"
+        r"poco\s*[a-z]?\d{1,2}[a-z]?(?:\s*pro\+?|\s*ultra)?|"
         r"xiaomi\s*(?:mi\s*)?\d{1,2}[a-z]?(?:\s*pro\+?|\s*ultra)?)",
         text,
     )
@@ -441,6 +454,14 @@ def _cap(value: str) -> str:
 def _parse_vivo(text: str) -> tuple[str, str] | None:
     if not any(k in text for k in ("vivo", "виво")):
         return None
+    mx = re.search(r"(?:vivo|виво)\s*(nex)\s*(\d{1,2})(?:\s*(pro|s|lite))?", text)
+    if mx:
+        variant = _cap(mx.group(3) or "")
+        return "Vivo", f"Nex {mx.group(2)}" + (f" {variant}" if variant else "")
+    mf = re.search(r"(?:vivo|виво)\s*x\s*fold\s*(\d{1,2})(?:\s*(pro|se))?", text)
+    if mf:
+        variant = _cap(mf.group(2) or "")
+        return "Vivo", f"X Fold {mf.group(1)}" + (f" {variant}" if variant else "")
     m = re.search(
         r"(?:vivo|виво)\s*([a-z]\s*\d{1,3}[a-z]?)(?:\s*(pro\s*mini|pro\+?|pro|plus|lite|ultra|se|gt|mini))?",
         text,
@@ -457,6 +478,10 @@ def _parse_vivo(text: str) -> tuple[str, str] | None:
 def _parse_oppo(text: str) -> tuple[str, str] | None:
     if not any(k in text for k in ("oppo", "оппо")):
         return None
+    mr = re.search(r"(?:oppo|оппо)\s*r\s*(\d{1,3}[a-z]?)(?:\s*(pro\+?|pro|plus|f))?", text)
+    if mr:
+        variant = _cap(mr.group(2) or "")
+        return "OPPO", f"R{mr.group(1).upper()}" + (f" {variant}" if variant else "")
     m = re.search(
         r"(?:oppo|оппо)\s*(reno|a|f|find)\s*([a-z]?\d{1,3}[a-z]?)(?:\s*(pro\+?|pro|plus|ultra|lite))?",
         text,
@@ -482,6 +507,13 @@ def _parse_oneplus(text: str) -> tuple[str, str] | None:
         return None
     if re.search(r"(?:oneplus|one\s*plus|ванплас|ван\s*плюс)\s*open\b", text):
         return "OnePlus", "Open"
+    mace = re.search(
+        r"(?:oneplus|one\s*plus|ванплас|ван\s*плюс)\s*ace\s*(\d{1,2}[a-z]?)(?:\s*(pro\+?|pro|plus|race|t))?",
+        text,
+    )
+    if mace:
+        variant = _cap(mace.group(2) or "")
+        return "OnePlus", f"Ace {mace.group(1).upper()}" + (f" {variant}" if variant else "")
     m = re.search(
         r"(?:oneplus|one\s*plus|ванплас|ван\s*плюс)\s*(nord\s*(?:ce\s*)?\d{1,3}[a-z]?|n\d{1,3}[a-z]?|\d{1,3}[a-z]?)(?:\s*(pro\+?|pro|plus|ce|lite))?",
         text,
@@ -552,6 +584,9 @@ def _parse_honor(text: str) -> tuple[str, str] | None:
 def _parse_google(text: str) -> tuple[str, str] | None:
     if not any(k in text for k in ("pixel", "пиксель")):
         return None
+    fold = re.search(r"(?:google\s*)?(?:pixel|пиксель)\s*fold(?:\s*(pro))?", text)
+    if fold:
+        return "Google", "Pixel Fold" + (" Pro" if fold.group(1) else "")
     m = re.search(
         r"(?:google\s*)?(?:pixel|пиксель)\s*(\d{1,2}[a-z]?)(?:\s*(pro\s*xl|pro|xl|a))?",
         text,
@@ -673,6 +708,140 @@ def _parse_huawei(text: str) -> tuple[str, str] | None:
     return "Huawei", model
 
 
+def _title_model(raw: str) -> str:
+    words: list[str] = []
+    for part in re.sub(r"\s+", " ", raw).strip().split(" "):
+        low = part.lower()
+        if re.match(r"^[a-z]\d", low):
+            words.append(low.upper())
+        elif re.match(r"^\d", low) or "+" in low:
+            words.append(low)
+        else:
+            words.append(_cap(low))
+    return " ".join(words)
+
+
+def _parse_sony(text: str) -> tuple[str, str] | None:
+    if "xperia" not in text:
+        return None
+    m = re.search(
+        r"xperia\s*(1|5|10|l\d|z\d|xz\d?|x\d?)(?![a-z0-9])\s*(?:mark\s*)?(?:(viii|vii|iii|iv|vi|ix|ii|v|x|i)(?![a-z0-9]))?(?:\s*(pro|plus|ultra|compact|premium))?",
+        text,
+    )
+    if not m:
+        return None
+    series = m.group(1).upper()
+    mark = (m.group(2) or "").upper()
+    variant = _cap(m.group(3) or "")
+    model = f"Xperia {series}" + (f" {mark}" if mark else "") + (f" {variant}" if variant else "")
+    return "Sony", model
+
+
+def _parse_redmagic(text: str) -> tuple[str, str] | None:
+    if not any(k in text for k in ("redmagic", "red magic", "редмагик")):
+        return None
+    m = re.search(r"(?:red\s*magic|redmagic|редмагик)\s*(\d{1,2})(?:\s*(pro\+?|pro|plus|s|air|ultra))?", text)
+    if not m:
+        return None
+    variant = _cap(m.group(2) or "")
+    return "RedMagic", m.group(1) + (f" {variant}" if variant else "")
+
+
+def _parse_blackshark(text: str) -> tuple[str, str] | None:
+    if not any(k in text for k in ("black shark", "blackshark", "блэк шарк", "блэкшарк")):
+        return None
+    m = re.search(r"(?:black\s*shark|blackshark|блэк\s*шарк|блэкшарк)\s*(\d{1,2})(?:\s*(pro|s|plus|helo))?", text)
+    if not m:
+        return None
+    variant = _cap(m.group(2) or "")
+    return "Black Shark", m.group(1) + (f" {variant}" if variant else "")
+
+
+def _parse_nubia(text: str) -> tuple[str, str] | None:
+    if not any(k in text for k in ("nubia", "нубиа")):
+        return None
+    m = re.search(
+        r"(?:nubia|нубиа)\s*(z\s*\d{2,3}|neo\s*\d{1,2}[a-z]?|flip\s*\d?)(?:\s*(ultra|pro\+?|pro|plus|s|air))?",
+        text,
+    )
+    if not m:
+        return None
+    raw = re.sub(r"\s+", "", m.group(1)).upper()
+    if raw.startswith("NEO"):
+        series = f"Neo {raw[3:]}"
+    elif raw.startswith("FLIP"):
+        series = "Flip" + (f" {raw[4:]}" if raw[4:] else "")
+    else:
+        series = raw
+    variant = _cap(m.group(2) or "")
+    return "Nubia", series + (f" {variant}" if variant else "")
+
+
+def _parse_meizu(text: str) -> tuple[str, str] | None:
+    if not any(k in text for k in ("meizu", "мейзу")):
+        return None
+    m = re.search(
+        r"(?:meizu|мейзу)\s*(note\s*\d{1,2}|\d{2,3}(?:\s*(?:pro|plus|infinity|ultra|note))?|mx\s*\d?)",
+        text,
+    )
+    if not m:
+        return None
+    return "Meizu", _title_model(m.group(1))
+
+
+def _parse_zte(text: str) -> tuple[str, str] | None:
+    if not any(k in text for k in ("zte", "зте")):
+        return None
+    m = re.search(
+        r"(?:zte|зте)\s*(axon\s*\d{1,2}(?:\s*(?:mini|ultra|pro|plus))?|blade\s*\d{1,3}(?:\s*(?:pro|plus|ultra))?|nubia\s*z\s*\d{2,3})",
+        text,
+    )
+    if not m:
+        return None
+    return "ZTE", _title_model(m.group(1))
+
+
+def _parse_asus(text: str) -> tuple[str, str] | None:
+    if not any(k in text for k in ("asus", "rog", "zenfone", "асус")):
+        return None
+    m = re.search(r"(?:rog\s*phone|rog)\s*(\d{1,2})(?:\s*(pro|ultimate|plus))?", text)
+    if m:
+        variant = _cap(m.group(2) or "")
+        return "Asus", f"ROG Phone {m.group(1)}" + (f" {variant}" if variant else "")
+    m = re.search(r"zenfone\s*(\d{1,2})(?:\s*(pro|ultra))?", text)
+    if m:
+        variant = _cap(m.group(2) or "")
+        return "Asus", f"Zenfone {m.group(1)}" + (f" {variant}" if variant else "")
+    return None
+
+
+def _parse_lg(text: str) -> tuple[str, str] | None:
+    if not re.search(r"\blg\b|элджи", text):
+        return None
+    m = re.search(r"\blg\s*(v\s*\d{2,3}|g\s*\d{1,2}|q\s*\d{1,2}|velvet|wing)(?:\s*(thinq|thin\s*q|plus|pro))?", text)
+    if not m:
+        return None
+    series = re.sub(r"\s+", "", m.group(1)).upper()
+    variant = ""
+    if m.group(2):
+        raw = re.sub(r"\s+", "", m.group(2)).lower()
+        variant = " ThinQ" if raw == "thinq" else f" {_cap(raw)}"
+    return "LG", series + variant
+
+
+def _parse_legion(text: str) -> tuple[str, str] | None:
+    if not re.search(r"legion|легион", text):
+        return None
+    m = re.search(r"legion\s*(y\s*\d{2}|phone\s*\d|duel)(?:\s*(pro|ultimate))?", text)
+    if not m:
+        return None
+    series = re.sub(r"\s+", "", m.group(1)).upper()
+    if series.startswith("PHONE"):
+        series = "Phone " + series[5:]
+    variant = _cap(m.group(2) or "")
+    return "Lenovo", f"Legion {series}" + (f" {variant}" if variant else "")
+
+
 def _parse_brand_model(text: str) -> tuple[str, str] | None:
     return (
         _parse_apple(text)
@@ -690,6 +859,15 @@ def _parse_brand_model(text: str) -> tuple[str, str] | None:
         or _parse_infinix(text)
         or _parse_tecno(text)
         or _parse_motorola(text)
+        or _parse_redmagic(text)
+        or _parse_blackshark(text)
+        or _parse_sony(text)
+        or _parse_asus(text)
+        or _parse_meizu(text)
+        or _parse_zte(text)
+        or _parse_nubia(text)
+        or _parse_lg(text)
+        or _parse_legion(text)
     )
 
 

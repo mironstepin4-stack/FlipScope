@@ -908,7 +908,7 @@
     </dialog>
 
     <!-- LIGHTBOX: просмотр фото без перехода на Авито -->
-    <div class="lightbox hidden" id="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фотографий объявления">
+    <dialog class="lightbox hidden" id="lightbox" aria-label="Просмотр фотографий объявления">
       <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Закрыть просмотр"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
       <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="Предыдущее фото"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-chevron-left"></use></svg></button>
       <div class="lightbox-stage" id="lightbox-stage">
@@ -920,7 +920,7 @@
         <div class="lightbox-thumbs" id="lightbox-thumbs"></div>
         <span class="lightbox-hint">← → листать · Esc закрыть</span>
       </div>
-    </div>
+    </dialog>
 
     <script src="/app.js" defer></script>
   </body>

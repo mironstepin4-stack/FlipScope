@@ -29,6 +29,15 @@ iphone 17
 iphone 17 pro
 iphone 17 pro max
 iphone air
+iphone 17 air
+iphone se 2020
+iphone se 2022
+iphone 6s plus
+iphone 6
+iphone 6 plus
+iphone 5s
+iphone 5c
+iphone 4s
 # Samsung
 galaxy s20
 galaxy s21
@@ -362,3 +371,59 @@ iqoo 12
 iqoo z7
 # Nothing / CMF
 cmf phone 1
+# Samsung Fresh
+samsung galaxy fold
+galaxy z fold 7
+galaxy z flip 7
+galaxy s25 fe
+galaxy s26 edge
+# Google Fresh
+google pixel fold
+pixel 10 pro
+# Vivo / OnePlus / OPPO Fresh
+vivo x fold5
+vivo x fold3 pro
+vivo nex 3
+oneplus ace 2 pro
+oneplus ace 3
+oneplus ace 5
+oppo r11s
+# Xiaomi Fresh
+poco f7 ultra
+redmi turbo 4
+redmi turbo 3
+xiaomi 15s pro
+# Sony
+sony xperia 1 vi
+sony xperia 5 v
+sony xperia 10 vi
+sony xperia 1 v
+sony xperia 5 iv
+sony xperia 10 v
+# RedMagic / Nubia / Black Shark
+redmagic 10 pro
+redmagic 9 pro
+redmagic 9
+nubia z60 ultra
+nubia z50 ultra
+nubia flip
+black shark 5 pro
+black shark 4 pro
+# Meizu / ZTE
+meizu 21
+meizu 21 pro
+meizu 20
+meizu 20 pro
+zte axon 50
+zte axon 50 ultra
+zte blade 50
+# Asus
+asus rog phone 8
+asus rog phone 8 pro
+asus rog phone 9
+asus rog phone 9 pro
+asus zenfone 10
+asus zenfone 11 ultra
+# LG / Lenovo
+lg v60
+lenovo legion y70

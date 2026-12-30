@@ -751,6 +751,11 @@ def _normalize_query(query: str) -> list[str]:
     }
     for source, target in replacements.items():
         text = text.replace(source, target)
+    text = text.replace("promax", "pro max")
+    if re.search(r"\bse\b", text):
+        # «iPhone SE 2022» у нас называется iPhone SE 3, «SE 2020» — iPhone SE 2.
+        text = re.sub(r"\b2022\b", "3", text)
+        text = re.sub(r"\b2020\b", "2", text)
     return [token for token in re.split(r"[\s,;+/]+", text) if token]
 
 
@@ -1382,31 +1387,80 @@ def _update_snapshot_status(**values) -> None:
         pass
 
 
+_PENDING_LOCK = threading.Lock()
+_PENDING_EVENT = threading.Event()
+_PENDING_CANDIDATES: set[str] = set()
+_PENDING_STATE: dict = {}
+
+
+def _schedule_update(candidate_ids: set[str], now: str, source: str, limit: int = 5, total: int | None = None) -> None:
+    """Ставит фоновое обновление кэшей и алертов; серия быстрых инжестов склеивается в один пересчёт."""
+    with _PENDING_LOCK:
+        _PENDING_CANDIDATES.update(candidate_ids or set())
+        _PENDING_STATE.update(
+            {
+                "now": now,
+                "source": source,
+                "limit": max(int(limit or 0), int(_PENDING_STATE.get("limit") or 0)),
+            }
+        )
+        if total is not None:
+            _PENDING_STATE["total"] = total
+    _PENDING_EVENT.set()
+
+
+def _update_worker_loop() -> None:
+    """Единственный фоновый работник: ждёт пачку изменений, пересчитывает кэши, шлёт алерты."""
+    while True:
+        _PENDING_EVENT.wait()
+        time.sleep(2.5)
+        with _PENDING_LOCK:
+            candidates = set(_PENDING_CANDIDATES)
+            _PENDING_CANDIDATES.clear()
+            state = dict(_PENDING_STATE)
+            _PENDING_STATE.update({"limit": 0})
+            _PENDING_EVENT.clear()
+        now = state.get("now") or datetime.now(timezone.utc).isoformat(timespec="seconds")
+        source = str(state.get("source") or "monitor")
+        status: dict = {"source": source, "at": now}
+        if state.get("total") is not None:
+            status["total"] = state["total"]
+        _update_snapshot_status(warming=True, alerts=0, finished_at=None, error=None, **status)
+        try:
+            _post_update_work(candidates, now, source, limit=int(state.get("limit") or 5))
+        except Exception as exc:  # noqa: BLE001
+            print("update worker failed:", str(exc)[:200])
+            _update_snapshot_status(warming=False, error=str(exc)[:200])
+
+
 def _post_update_work(candidate_ids: set[str], now: str, source: str = "upload", limit: int = 5) -> None:
-    """После изменения базы: каталог → разбор → алерты в канал → наблюдения."""
+    """После изменения базы: каталог → разбор → алерты в канал → наблюдения.
+
+    Каждый тяжёлый шаг сам берёт _WARM_LOCK только на время своего пересчёта,
+    поэтому сайт не «замирает» на всё время фонового обновления.
+    """
     started = time.time()
     _update_snapshot_status(warming=True, alerts=0, finished_at=None, error=None)
     try:
-        with _WARM_LOCK:
+        try:
+            _catalog_base()
+        except Exception as exc:  # noqa: BLE001
+            print("warm catalog failed:", str(exc)[:200])
+        try:
+            _cities_payload()
+        except Exception as exc:  # noqa: BLE001
+            print("warm cities failed:", str(exc)[:200])
+        deals = _live_deals()
+        created: list[dict] = []
+        if candidate_ids:
             try:
-                _catalog_base()
+                created = _emit_alerts_from_deals(deals, candidate_ids, now, limit=limit)
             except Exception as exc:  # noqa: BLE001
-                print("warm catalog failed:", str(exc)[:200])
+                print("alerts failed:", str(exc)[:200])
             try:
-                _cities_payload()
+                _notify_watchlist(deals, candidate_ids, now)
             except Exception as exc:  # noqa: BLE001
-                print("warm cities failed:", str(exc)[:200])
-            deals = _live_deals()
-            created: list[dict] = []
-            if candidate_ids:
-                try:
-                    created = _emit_alerts_from_deals(deals, candidate_ids, now, limit=limit)
-                except Exception as exc:  # noqa: BLE001
-                    print("alerts failed:", str(exc)[:200])
-                try:
-                    _notify_watchlist(deals, candidate_ids, now)
-                except Exception as exc:  # noqa: BLE001
-                    print("watchlist notify failed:", str(exc)[:200])
+                print("watchlist notify failed:", str(exc)[:200])
         _update_snapshot_status(
             warming=False,
             finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -3048,24 +3102,7 @@ class AppHandler(BaseHTTPRequestHandler):
             _invalidate_base_caches()
             pending_candidates = set(candidate_ids)
 
-        if pending_candidates:
-            _update_snapshot_status(
-                source="monitor",
-                at=now,
-                total=len(listings),
-                warming=True,
-                alerts=0,
-                error=None,
-            )
-            threading.Thread(
-                target=_post_update_work,
-                args=(pending_candidates, now, "monitor"),
-                kwargs={"limit": 5},
-                daemon=True,
-                name="flipscope-update",
-            ).start()
-        else:
-            threading.Thread(target=_post_update_work, args=(set(), now, "monitor"), kwargs={"limit": 0}, daemon=True, name="flipscope-update").start()
+        _schedule_update(pending_candidates, now, "monitor", limit=5 if pending_candidates else 0, total=len(listings))
 
         self._send_json(
             {
@@ -3248,13 +3285,7 @@ class AppHandler(BaseHTTPRequestHandler):
             finished_at=None,
             error=None,
         )
-        threading.Thread(
-            target=_post_update_work,
-            args=(pending_candidates, now, "upload"),
-            kwargs={"limit": 4},
-            daemon=True,
-            name="flipscope-update",
-        ).start()
+        _schedule_update(pending_candidates, now, "upload", limit=4, total=len(cleaned))
         self._send_json(
             {
                 "ok": True,
@@ -3792,6 +3823,7 @@ def main() -> None:
         print(f"Живая база: {summary['count']} лотов; сводка и города готовы")
     except Exception as exc:  # noqa: BLE001
         print("Не удалось подготовить сводку базы:", str(exc)[:160])
+    threading.Thread(target=_update_worker_loop, name="flipscope-update", daemon=True).start()
     threading.Thread(target=_telegram_bot_loop, name="flipscope-tg-bot", daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), AppHandler).serve_forever()
 
