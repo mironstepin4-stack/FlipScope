@@ -1495,8 +1495,8 @@ body.lightbox-open { overflow: hidden; }
 .pass-wrap input { padding-right: 74px !important; }
 .pass-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: 28px; padding: 0 8px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 7px; background: rgba(255, 255, 255, .04); color: #aeb2bd; font-size: 9px; font-weight: 700; cursor: pointer; }
 .pass-toggle:hover, .pass-toggle.active { color: var(--lime); border-color: rgba(196, 238, 105, .35); }
-.auth-check { display: inline-flex; align-items: center; gap: 6px; color: #9da1ad; font-size: 10px; cursor: pointer; user-select: none; }
-.auth-check input { accent-color: var(--lime); margin: 0; }
+.auth-check { display: inline-flex; align-items: center; gap: 7px; color: #9da1ad; font-size: 10px; cursor: pointer; user-select: none; }
+.auth-check input[type="checkbox"] { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; accent-color: var(--lime); box-shadow: none; }
 .form-error { padding: 9px 11px; border-radius: 9px; border: 1px solid rgba(255, 123, 128, .28); background: rgba(255, 123, 128, .08); color: #ffb3b6; font-size: 10.5px; line-height: 1.5; }
 .auth-submit { width: 100%; min-height: 42px; justify-content: center; }
 .profile-auth-form .auth-submit { flex: none; width: 100%; }
