@@ -78,6 +78,7 @@
 
   const STORAGE_CITY = "flipscope.city.v1";
   const STORAGE_SESSION = "flipscope.session.v1";
+  const STORAGE_ACCOUNT = "flipscope.account.v1";
   const STORAGE_FAVORITES = "flipscope.favorites.v1";
   const lightbox = { photos: [], index: 0, alt: "" };
 
@@ -138,6 +139,64 @@
       if (token) localStorage.setItem(STORAGE_SESSION, token);
       else localStorage.removeItem(STORAGE_SESSION);
     } catch { /* ignore */ }
+  }
+
+  function readCachedAccount() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_ACCOUNT) || "null");
+      return raw && typeof raw === "object" && raw.login ? raw : null;
+    } catch { return null; }
+  }
+
+  function saveCachedAccount(usage) {
+    try {
+      const account = usage?.account;
+      if (account && account.login) {
+        localStorage.setItem(STORAGE_ACCOUNT, JSON.stringify({
+          login: account.login,
+          subscribed: Boolean(usage.subscribed),
+          subscribed_until: usage.subscribed_until || null,
+          plan: usage.plan || null,
+          revoked: Boolean(usage.revoked),
+          devices: account.devices ?? 1,
+          max_devices: account.max_devices ?? 5,
+        }));
+      } else {
+        localStorage.removeItem(STORAGE_ACCOUNT);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function restoreCachedSession() {
+    // Мгновенно показываем вход по последнему известному аккаунту, пока сервер отвечает.
+    if (!sessionToken()) return false;
+    const cached = readCachedAccount();
+    if (!cached) return false;
+    state.usage = {
+      ...state.usage,
+      subscribed: Boolean(cached.subscribed),
+      subscribed_until: cached.subscribed_until || null,
+      revoked: Boolean(cached.revoked),
+      revoked_at: null,
+      revoked_reason: "",
+      plan: cached.plan || null,
+      remaining: cached.subscribed ? 0 : Number(state.usage.remaining ?? 0),
+      used: Number(state.usage.used ?? 0),
+      limit: Number(state.usage.limit ?? 5),
+      account: {
+        login: cached.login,
+        subscribed: Boolean(cached.subscribed),
+        subscribed_until: cached.subscribed_until || null,
+        plan: cached.plan || "",
+        devices: cached.devices ?? 1,
+        max_devices: cached.max_devices ?? 5,
+        expired: false,
+        revoked: Boolean(cached.revoked),
+        revoked_at: null,
+        revoked_reason: "",
+      },
+    };
+    return true;
   }
 
   function apiFetch(url, options = {}) {
@@ -1029,6 +1088,7 @@
       }
       if (data.session) setSessionToken(data.session);
       state.usage = data.usage;
+      saveCachedAccount(state.usage);
       state.justUsedIndex = -1;
       if (inputEl) inputEl.value = "";
       renderUsage();
@@ -1072,6 +1132,7 @@
       if (!response.ok) throw new Error(data.error || "Не удалось войти");
       if (data.session) setSessionToken(data.session);
       state.usage = data.usage;
+      saveCachedAccount(state.usage);
       state.justUsedIndex = -1;
       state.profileTab = "login";
       $("#profile-login-pass").value = "";
@@ -1136,6 +1197,7 @@
       if (!response.ok) throw new Error(data.error || "Не удалось создать аккаунт");
       if (data.session) setSessionToken(data.session);
       state.usage = data.usage;
+      saveCachedAccount(state.usage);
       state.justUsedIndex = -1;
       state.profileTab = "login";
       if (input) input.value = "";
@@ -1186,6 +1248,7 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Не удалось продлить подписку");
       state.usage = data.usage;
+      saveCachedAccount(state.usage);
       state.justUsedIndex = -1;
       if (input) input.value = "";
       setFormError("renew-error", "");
@@ -1209,6 +1272,7 @@
       const response = await apiFetch("/api/logout", { method: "POST" });
       const data = await response.json().catch(() => ({}));
       setSessionToken("");
+      saveCachedAccount(null);
       if (data.usage) state.usage = data.usage;
       state.justUsedIndex = -1;
       state.profileTab = "login";
@@ -3178,7 +3242,13 @@
       const data = await response.json();
       if (data.usage) state.usage = data.usage;
       // Сессия завершена (истёк лимит устройств или код отозван) — чистим локальный токен.
-      if (sessionToken() && !data.usage?.account) setSessionToken("");
+      if (response.ok) {
+        if (data.usage?.account) saveCachedAccount(data.usage);
+        else if (sessionToken()) {
+          setSessionToken("");
+          saveCachedAccount(null);
+        }
+      }
       if (data.sources && typeof data.sources === "object") {
         state.sources = {
           demo: Number(data.sources.demo ?? state.sources.demo),
@@ -3751,7 +3821,9 @@
     renderModels();
     renderOwnList();
     updateSourceUI();
+    const restoredSession = restoreCachedSession();
     renderUsage();
+    if (restoredSession) renderProfile();
     bindEvents();
     setupReveal();
     setupScrollProgress();

@@ -65,6 +65,7 @@ JOURNAL_FILE = DATA_DIR / "journal.json"
 WATCH_FILE = DATA_DIR / "watchlist.json"
 TG_LINKS_FILE = DATA_DIR / "telegram_links.json"
 SNAPSHOT_STATUS_FILE = DATA_DIR / "snapshot_status.json"
+LIVE_SUMMARY_FILE = DATA_DIR / "live_summary.json"
 
 
 def _load_dotenv(path: Path) -> None:
@@ -802,7 +803,30 @@ CATALOG_3D = {
 
 _CATALOG_LOCK = threading.Lock()
 _CATALOG_CACHE: dict = {"key": None, "data": None}
+_CITIES_LOCK = threading.Lock()
+_CITIES_BUILD_LOCK = threading.Lock()
+_CITIES_CACHE: dict = {"key": None, "data": None}
 _WARM_LOCK = threading.RLock()
+
+
+def _cities_payload() -> dict:
+    key = _live_file_key()
+    if key is None:
+        return {"cities": [], "total": 0}
+    with _CITIES_LOCK:
+        if _CITIES_CACHE["key"] == key and _CITIES_CACHE["data"]:
+            return _CITIES_CACHE["data"]
+    with _CITIES_BUILD_LOCK:
+        with _CITIES_LOCK:
+            if _CITIES_CACHE["key"] == key and _CITIES_CACHE["data"]:
+                return _CITIES_CACHE["data"]
+        rows = [row for row in _load_live_rows() if isinstance(row, dict)]
+        cities = _exchange_cities(rows)
+        total = len({str(row.get("city") or "").strip() for row in rows if str(row.get("city") or "").strip()})
+        data = {"cities": cities, "total": total}
+        with _CITIES_LOCK:
+            _CITIES_CACHE.update({"key": key, "data": data})
+        return data
 
 
 def _price_stats(prices: list[float]) -> tuple[int, int, int] | None:
@@ -1190,6 +1214,50 @@ def _live_file_key() -> tuple[int, int] | None:
     return (stat.st_mtime_ns, stat.st_size)
 
 
+_LIVE_SUMMARY_LOCK = threading.Lock()
+_LIVE_SUMMARY_CACHE: dict = {"key": None, "data": None}
+
+
+def _refresh_live_summary(meta: dict, count: int) -> None:
+    """Сохраняет маленькую сводку базы после записи avito_live.json."""
+    key = _live_file_key()
+    data = {"count": int(count), "meta": dict(meta or {})}
+    with _LIVE_SUMMARY_LOCK:
+        _LIVE_SUMMARY_CACHE.update({"key": key, "data": data})
+    if key is None:
+        return
+    try:
+        _save_json_file(LIVE_SUMMARY_FILE, {"key": list(key), "meta": data["meta"], "count": data["count"]})
+    except OSError:
+        pass
+
+
+def _live_summary() -> dict:
+    """meta и число лотов живой базы без полного разбора 29-МБ JSON."""
+    key = _live_file_key()
+    if key is None:
+        return {"count": 0, "meta": {}}
+    with _LIVE_SUMMARY_LOCK:
+        if _LIVE_SUMMARY_CACHE["key"] == key and _LIVE_SUMMARY_CACHE["data"]:
+            return _LIVE_SUMMARY_CACHE["data"]
+    saved = _load_json_file(LIVE_SUMMARY_FILE, {})
+    if isinstance(saved, dict) and saved.get("key") == list(key) and isinstance(saved.get("meta"), dict):
+        data = {"count": int(saved.get("count") or 0), "meta": saved["meta"]}
+        with _LIVE_SUMMARY_LOCK:
+            _LIVE_SUMMARY_CACHE.update({"key": key, "data": data})
+        return data
+    live = _load_live_doc()
+    meta = live.get("meta") if isinstance(live.get("meta"), dict) else {}
+    data = {"count": len(live.get("listings") or []), "meta": meta}
+    with _LIVE_SUMMARY_LOCK:
+        _LIVE_SUMMARY_CACHE.update({"key": key, "data": data})
+    try:
+        _save_json_file(LIVE_SUMMARY_FILE, {"key": list(key), "meta": meta, "count": data["count"]})
+    except OSError:
+        pass
+    return data
+
+
 def _live_sha() -> str:
     """SHA-256 файла живой базы — ключ для дисковых кэшей разбора и каталога."""
     key = _live_file_key()
@@ -1292,6 +1360,8 @@ def _invalidate_base_caches() -> None:
         _CATALOG_CACHE.update({"key": None, "data": None})
     with _SHA_LOCK:
         _SHA_CACHE.update({"key": None, "sha": ""})
+    with _CITIES_LOCK:
+        _CITIES_CACHE.update({"key": None, "data": None})
 
 
 def _update_status() -> dict:
@@ -1322,6 +1392,10 @@ def _post_update_work(candidate_ids: set[str], now: str, source: str = "upload",
                 _catalog_base()
             except Exception as exc:  # noqa: BLE001
                 print("warm catalog failed:", str(exc)[:200])
+            try:
+                _cities_payload()
+            except Exception as exc:  # noqa: BLE001
+                print("warm cities failed:", str(exc)[:200])
             deals = _live_deals()
             created: list[dict] = []
             if candidate_ids:
@@ -2180,18 +2254,22 @@ class AppHandler(BaseHTTPRequestHandler):
         if path == "/api/usage":
             client_id, is_new = self._cookie_client()
             account_id, _ = self._account_context()
-            live_doc = _load_live_doc()
+            summary = _live_summary()
             alerts = _load_json_file(ALERTS_FILE, [])
+            try:
+                demo_count = len(_load_sample_rows())
+            except (OSError, json.JSONDecodeError, KeyError, TypeError):
+                demo_count = 35
             self._send_json(
                 {
                     "usage": self._usage_for(client_id, account_id),
                     "promo_enabled": True,
                     "source": "demo/manual/avito",
                     "sources": {
-                        "demo": len(_load_sample_rows()),
-                        "avito": len(live_doc.get("listings", [])),
+                        "demo": demo_count,
+                        "avito": summary["count"],
                     },
-                    "avito_meta": live_doc.get("meta", {}),
+                    "avito_meta": summary["meta"],
                     "alerts_count": len(alerts) if isinstance(alerts, list) else 0,
                     "telegram_configured": _telegram_configured(),
                 },
@@ -2222,10 +2300,7 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/cities":
-            rows = [row for row in _load_live_rows() if isinstance(row, dict)]
-            cities = _exchange_cities(rows)
-            total = len({str(row.get("city") or "").strip() for row in rows if str(row.get("city") or "").strip()})
-            self._send_json({"cities": cities, "total": total})
+            self._send_json(_cities_payload())
             return
 
         if path == "/api/catalog":
@@ -2968,6 +3043,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 }
             )
             _save_json_file(LIVE_FILE, {"meta": meta, "listings": listings})
+            _refresh_live_summary(meta, len(listings))
             # База изменилась: сбрасываем дисковые кэши, разбор и алерты — в фоне.
             _invalidate_base_caches()
             pending_candidates = set(candidate_ids)
@@ -3155,6 +3231,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 }
             )
             _save_json_file(LIVE_FILE, {"meta": meta, "listings": cleaned})
+            _refresh_live_summary(meta, len(cleaned))
             _invalidate_base_caches()
             pending_candidates = set(candidate_ids)
 
@@ -3709,6 +3786,12 @@ def main() -> None:
     print(f"FlipScope открыт: http://{HOST}:{PORT}")
     print(f"Бесплатных поисков: {FREE_LIMIT}. Демо-промокод для безлимита: {PROMO_CODE}")
     print("Остановить сервер: Ctrl+C")
+    try:
+        summary = _live_summary()
+        _cities_payload()
+        print(f"Живая база: {summary['count']} лотов; сводка и города готовы")
+    except Exception as exc:  # noqa: BLE001
+        print("Не удалось подготовить сводку базы:", str(exc)[:160])
     threading.Thread(target=_telegram_bot_loop, name="flipscope-tg-bot", daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), AppHandler).serve_forever()
 
