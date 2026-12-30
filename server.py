@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
 import hmac
@@ -81,6 +82,15 @@ MAX_BODY = 2_000_000
 FREE_LIMIT = max(1, int(os.environ.get("FLIPSCOPE_FREE_LIMIT", "5")))
 PROMO_CODE = os.environ.get("FLIPSCOPE_PROMO_CODE", "DEMO").strip().upper()
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
+if not ADMIN_PASSWORD:
+    # Некоторые хостинги (например, Amvera) запрещают «!» и кавычки в переменных.
+    # Тогда пароль можно передать в base64 через ADMIN_PASSWORD_B64.
+    _admin_b64 = os.environ.get("ADMIN_PASSWORD_B64", "").strip()
+    if _admin_b64:
+        try:
+            ADMIN_PASSWORD = base64.b64decode(_admin_b64).decode("utf-8").strip()
+        except Exception:
+            ADMIN_PASSWORD = ""
 _public_base = ""
 # Адрес платформы (Render/Railway/Fly) важнее локального PUBLIC_BASE_URL из .env.
 if os.environ.get("RENDER_EXTERNAL_URL"):
