@@ -68,6 +68,164 @@
     $("#set-holder").value = settings.card_holder || "";
     $("#set-price30").value = settings.price_30 || 149;
     $("#set-price90").value = settings.price_90 || 399;
+    const tgToken = $("#set-tg-token");
+    if (tgToken) {
+      tgToken.value = "";
+      tgToken.placeholder = settings.telegram_token_set ? "Токен сохранён — оставь пустым, чтобы не менять" : "123456789:AA…";
+    }
+    const tgState = $("#tg-token-state");
+    if (tgState) tgState.textContent = settings.telegram_token_set ? "токен сохранён" : "не задан";
+    const tgChannel = $("#set-tg-channel");
+    if (tgChannel) tgChannel.value = settings.telegram_channel || "";
+  }
+
+  let snapshotTimer = 0;
+
+  function renderSnapshot(snapshot) {
+    const meta = $("#snapshot-meta");
+    if (!meta) return;
+    const update = (snapshot && snapshot.update) || {};
+    const lines = [];
+    lines.push(`<div>Лотов в базе: <b>${Number(snapshot.count || 0).toLocaleString("ru-RU")}</b> · запросов: <b>${Number(snapshot.queries || 0)}</b></div>`);
+    lines.push(`<div>Снимок собран: <b>${escapeHtml(formatDate(snapshot.collected_at) || "—")}</b></div>`);
+    lines.push(`<div>Кэши: каталог — <b>${snapshot.catalog_cache ? "готов" : "пересобирается"}</b>, разбор — <b>${snapshot.deals_cache ? "готов" : "пересобирается"}</b></div>`);
+    if (update && update.at) {
+      const sourceLabel = update.source === "upload" ? "загрузка снимка" : update.source === "monitor" ? "монитор" : (update.source || "обновление");
+      let line = `<div>Последнее обновление: <b>${escapeHtml(formatDate(update.at))}</b> (${escapeHtml(sourceLabel)})`;
+      if (update.warming) line += ` — <b>идёт пересчёт…</b>`;
+      else if (update.finished_at) line += ` — готово за ${Number(update.duration || 0)} с, алертов: ${Number(update.alerts || 0)}`;
+      line += "</div>";
+      lines.push(line);
+      if (update.error) lines.push(`<div class="err">Ошибка: ${escapeHtml(update.error)}</div>`);
+    }
+    const totals = [];
+    if (overview && overview.journal_total !== undefined) totals.push(`сделок в журналах: <b>${overview.journal_total}</b>`);
+    if (overview && overview.watch_total !== undefined) totals.push(`наблюдений: <b>${overview.watch_total}</b>`);
+    if (totals.length) lines.push(`<small>${totals.join(" · ")} · пользователи: ${Number((overview.stats || {}).accounts || 0)}</small>`);
+    meta.innerHTML = lines.join("");
+    if (update.warming) startSnapshotPolling();
+  }
+
+  function startSnapshotPolling() {
+    if (snapshotTimer) return;
+    snapshotTimer = setInterval(async () => {
+      try {
+        const response = await fetch("/api/admin/overview", { headers: { "Accept": "application/json" } });
+        if (!response.ok) return;
+        overview = await response.json();
+        renderSnapshot(overview.snapshot || {});
+        const stats = overview.stats || {};
+        $("#stat-subs").textContent = stats.active_subscriptions ?? 0;
+        $("#stat-codes").textContent = stats.codes_active ?? 0;
+        $("#stat-used").textContent = stats.codes_used ?? 0;
+        $("#stat-clients").textContent = stats.total_clients ?? 0;
+        if (!(overview.snapshot && overview.snapshot.update && overview.snapshot.update.warming)) {
+          clearInterval(snapshotTimer);
+          snapshotTimer = 0;
+          toast("База обновлена: каталог и разбор готовы");
+        }
+      } catch { /* повторим на следующем тике */ }
+    }, 3000);
+  }
+
+  async function saveTelegramSettings(showToast) {
+    const token = $("#set-tg-token").value.trim();
+    const channel = $("#set-tg-channel").value.trim();
+    const body = { telegram_channel: channel };
+    if (token) body.telegram_bot_token = token;
+    const data = await api("/api/admin/settings", { method: "POST", body });
+    if (overview) overview.settings = data.settings;
+    renderSettings(data.settings);
+    if (showToast) toast("Настройки Telegram сохранены");
+    return data.settings;
+  }
+
+  async function handleTelegramSave(event) {
+    event.preventDefault();
+    const status = $("#tg-status");
+    try {
+      const settings = await saveTelegramSettings(true);
+      if (status) {
+        status.textContent = settings.telegram_token_set && settings.telegram_channel
+          ? `Сохранено: канал ${settings.telegram_channel}. Нажми «Проверить отправку», чтобы убедиться, что бот может писать в канал.`
+          : "Сохранено, но для отправки нужны и токен бота, и канал.";
+      }
+    } catch (error) {
+      if (status) status.textContent = error.message || "Не удалось сохранить Telegram";
+      toast(error.message || "Не удалось сохранить Telegram");
+    }
+  }
+
+  async function handleTelegramTest() {
+    const status = $("#tg-status");
+    const btn = $("#tg-test-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Проверяем…"; }
+    try {
+      await saveTelegramSettings(false);
+      await api("/api/admin/telegram/test", { method: "POST", body: {} });
+      if (status) status.textContent = "Тестовое сообщение отправлено в канал — проверь Telegram.";
+      toast("Тест отправлен в Telegram-канал");
+    } catch (error) {
+      if (status) status.textContent = error.message || "Не удалось отправить тест";
+      toast(error.message || "Не удалось отправить тест");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Проверить отправку"; }
+    }
+  }
+
+  function handleSnapshotFile(event) {
+    const file = event.target.files && event.target.files[0];
+    const label = $("#snapshot-file-label");
+    const upload = $("#snapshot-upload");
+    if (!file) {
+      if (label) label.textContent = "Файл не выбран";
+      if (upload) upload.disabled = true;
+      return;
+    }
+    if (label) label.textContent = `Выбран файл: ${file.name} · ${(file.size / 1048576).toFixed(1)} МБ`;
+    if (upload) upload.disabled = false;
+    const status = $("#snapshot-status");
+    if (status) status.textContent = "";
+  }
+
+  async function handleSnapshotUpload() {
+    const input = $("#snapshot-file");
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const btn = $("#snapshot-upload");
+    const status = $("#snapshot-status");
+    btn.disabled = true;
+    btn.textContent = "Загружаем…";
+    if (status) status.textContent = "Сжимаем и отправляем снимок на сервер…";
+    try {
+      let body;
+      const headers = { "Content-Type": "application/json" };
+      if (typeof CompressionStream === "function") {
+        const stream = file.stream().pipeThrough(new CompressionStream("gzip"));
+        body = await new Response(stream).blob();
+        headers["Content-Encoding"] = "gzip";
+      } else {
+        body = await file.text();
+      }
+      if (status) status.textContent = `Отправляем ${(Number(body.size || 0) / 1048576).toFixed(1)} МБ на сервер…`;
+      const response = await fetch("/api/admin/snapshot", { method: "POST", headers, body });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Ошибка загрузки (${response.status})`);
+      if (status) {
+        status.textContent = `${data.message || "Снимок загружен."} Лотов: ${Number(data.total || 0).toLocaleString("ru-RU")}, новых: ${data.added}, обновлено: ${data.updated}, кандидатов на алерты: ${data.candidates}.`;
+      }
+      toast("Снимок загружен — база обновляется в фоне");
+      input.value = "";
+      $("#snapshot-file-label").textContent = "Файл не выбран";
+      overview = await api("/api/admin/overview");
+      renderOverview();
+    } catch (error) {
+      if (status) status.textContent = error.message || "Не удалось загрузить снимок";
+      toast(error.message || "Не удалось загрузить снимок");
+    } finally {
+      btn.textContent = "Загрузить";
+      btn.disabled = !(input.files && input.files[0]);
+    }
   }
 
   function codeStatusLabel(status) {
@@ -122,6 +280,7 @@
     $("#stat-clients").textContent = stats.total_clients ?? 0;
     renderSettings(overview.settings || {});
     renderCodes(overview.codes || []);
+    renderSnapshot(overview.snapshot || {});
   }
 
   async function loadOverview() {
@@ -215,6 +374,11 @@
     $("#login-form").addEventListener("submit", handleLogin);
     $("#code-form").addEventListener("submit", handleCreateCode);
     $("#settings-form").addEventListener("submit", handleSaveSettings);
+    $("#telegram-form").addEventListener("submit", handleTelegramSave);
+    $("#tg-test-btn").addEventListener("click", handleTelegramTest);
+    $("#snapshot-pick").addEventListener("click", () => $("#snapshot-file").click());
+    $("#snapshot-file").addEventListener("change", handleSnapshotFile);
+    $("#snapshot-upload").addEventListener("click", handleSnapshotUpload);
     $("#logout-btn").addEventListener("click", async () => {
       try { await fetch("/api/admin/logout", { method: "POST" }); } catch { /* ignore */ }
       showLogin();

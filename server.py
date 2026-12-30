@@ -61,6 +61,10 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 ACCOUNTS_FILE = DATA_DIR / "accounts.json"
 DEALS_CACHE_FILE = DATA_DIR / "deals_cache.pkl"
 CATALOG_CACHE_FILE = DATA_DIR / "catalog_cache.json"
+JOURNAL_FILE = DATA_DIR / "journal.json"
+WATCH_FILE = DATA_DIR / "watchlist.json"
+TG_LINKS_FILE = DATA_DIR / "telegram_links.json"
+SNAPSHOT_STATUS_FILE = DATA_DIR / "snapshot_status.json"
 
 
 def _load_dotenv(path: Path) -> None:
@@ -84,6 +88,7 @@ _load_dotenv(ROOT / ".env")
 HOST = os.environ.get("FLIPSCOPE_HOST", "127.0.0.1").strip() or "127.0.0.1"
 PORT = int(os.environ.get("FLIPSCOPE_PORT") or os.environ.get("PORT") or "8765")
 MAX_BODY = 2_000_000
+SNAPSHOT_MAX_BODY = 90_000_000
 FREE_LIMIT = max(1, int(os.environ.get("FLIPSCOPE_FREE_LIMIT", "5")))
 PROMO_CODE = os.environ.get("FLIPSCOPE_PROMO_CODE", "DEMO").strip().upper()
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
@@ -117,11 +122,11 @@ ALERT_TIERS = {
 CSP_HEADER = (
     "default-src 'self'; "
     "img-src 'self' data: https://img.avito.st https://*.img.avito.st; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "style-src 'self' 'unsafe-inline'; "
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
     "connect-src 'self' blob:; "
     "worker-src 'self' blob:; "
-    "font-src 'self' data: https://fonts.gstatic.com; "
+    "font-src 'self' data:; "
     "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 )
 COOKIE_NAME = "fs_uid"
@@ -543,8 +548,79 @@ class AccountsStore:
             return {"accounts": total, "active_subscriptions": active}
 
 
+class UserItemsStore:
+    """Списки записей по аккаунтам: journal.json (сделки) и watchlist.json (наблюдения)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._items: dict[str, list] = {}
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raw = {}
+        if isinstance(raw, dict) and isinstance(raw.get("items"), dict):
+            raw = raw["items"]
+        if isinstance(raw, dict):
+            self._items = {str(k): v for k, v in raw.items() if isinstance(v, list)}
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"items": self._items}, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def list(self, account_id: str) -> list[dict]:
+        with self._lock:
+            return [dict(item) for item in self._items.get(account_id, []) if isinstance(item, dict)]
+
+    def replace(self, account_id: str, items: list[dict]) -> None:
+        with self._lock:
+            if items:
+                self._items[account_id] = items
+            else:
+                self._items.pop(account_id, None)
+            self._save()
+
+    def upsert(self, account_id: str, item: dict, limit: int = 300) -> list[dict]:
+        with self._lock:
+            items = list(self._items.get(account_id, []))
+            for idx, existing in enumerate(items):
+                if isinstance(existing, dict) and existing.get("id") == item.get("id"):
+                    items[idx] = item
+                    break
+            else:
+                items.insert(0, item)
+            items = items[:limit]
+            self._items[account_id] = items
+            self._save()
+            return [dict(x) for x in items]
+
+    def delete(self, account_id: str, item_id: str) -> bool:
+        with self._lock:
+            current = self._items.get(account_id, [])
+            items = [x for x in current if isinstance(x, dict) and x.get("id") != item_id]
+            if len(items) == len(current):
+                return False
+            if items:
+                self._items[account_id] = items
+            else:
+                self._items.pop(account_id, None)
+            self._save()
+            return True
+
+    def all(self) -> dict[str, list[dict]]:
+        with self._lock:
+            return {k: [dict(x) for x in v if isinstance(x, dict)] for k, v in self._items.items()}
+
+
 USAGE = UsageStore(USAGE_FILE, FREE_LIMIT)
 ACCOUNTS = AccountsStore(ACCOUNTS_FILE)
+JOURNAL_STORE = UserItemsStore(JOURNAL_FILE)
+WATCH_STORE = UserItemsStore(WATCH_FILE)
 _AUTH_LOCK = threading.Lock()
 _AUTH_FAILS: dict[str, list[float]] = {}
 AUTH_MAX_FAILS = 10
@@ -646,6 +722,8 @@ DEFAULT_SETTINGS = {
     "card_holder": os.environ.get("CARD_HOLDER", "").strip(),
     "price_30": 149,
     "price_90": 399,
+    "telegram_bot_token": os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
+    "telegram_channel": os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
 }
 
 
@@ -724,6 +802,7 @@ CATALOG_3D = {
 
 _CATALOG_LOCK = threading.Lock()
 _CATALOG_CACHE: dict = {"key": None, "data": None}
+_WARM_LOCK = threading.RLock()
 
 
 def _price_stats(prices: list[float]) -> tuple[int, int, int] | None:
@@ -761,6 +840,22 @@ def _catalog_base() -> dict:
         except (OSError, json.JSONDecodeError):
             pass
 
+    with _WARM_LOCK:
+        # Пока ждали освобождения кэша, его мог собрать фоновый прогрев.
+        if sha and CATALOG_CACHE_FILE.is_file():
+            try:
+                cached_doc = json.loads(CATALOG_CACHE_FILE.read_text(encoding="utf-8"))
+                if isinstance(cached_doc, dict) and cached_doc.get("live_sha") == sha and isinstance(cached_doc.get("data"), dict):
+                    with _CATALOG_LOCK:
+                        _CATALOG_CACHE["key"] = cache_key
+                        _CATALOG_CACHE["data"] = cached_doc["data"]
+                    return cached_doc["data"]
+            except (OSError, json.JSONDecodeError):
+                pass
+        return _compute_catalog_base(sha, cache_key)
+
+
+def _compute_catalog_base(sha: str, cache_key) -> dict:
     rows = _load_live_rows()
     groups: dict[str, dict] = {}
     brands: dict[str, int] = {}
@@ -1163,13 +1258,90 @@ def _live_deals() -> list:
         with _DEALS_LOCK:
             _DEALS_CACHE.update({"key": cache_key, "deals": cached, "sha": sha})
         return cached
-    rows = _load_live_rows()
-    deals = analyze_listings([Listing.from_dict(row) for row in rows], Settings()) if rows else []
-    if deals:
-        _save_deals_disk_cache(sha, deals)
+    with _WARM_LOCK:
+        with _DEALS_LOCK:
+            if _DEALS_CACHE["key"] == cache_key and _DEALS_CACHE["deals"] is not None:
+                return _DEALS_CACHE["deals"]
+        cached = _load_deals_disk_cache(sha)
+        if cached is not None:
+            with _DEALS_LOCK:
+                _DEALS_CACHE.update({"key": cache_key, "deals": cached, "sha": sha})
+            return cached
+        rows = _load_live_rows()
+        deals = analyze_listings([Listing.from_dict(row) for row in rows], Settings()) if rows else []
+        if deals:
+            _save_deals_disk_cache(sha, deals)
+        with _DEALS_LOCK:
+            _DEALS_CACHE.update({"key": cache_key, "deals": deals, "sha": sha})
+        return deals
+
+
+_UPDATE_LOCK = threading.Lock()
+_UPDATE_STATUS: dict = {}
+
+
+def _invalidate_base_caches() -> None:
+    for cache_path in (DEALS_CACHE_FILE, CATALOG_CACHE_FILE):
+        try:
+            cache_path.unlink()
+        except OSError:
+            pass
     with _DEALS_LOCK:
-        _DEALS_CACHE.update({"key": cache_key, "deals": deals, "sha": sha})
-    return deals
+        _DEALS_CACHE.update({"key": None, "deals": None, "sha": ""})
+    with _CATALOG_LOCK:
+        _CATALOG_CACHE.update({"key": None, "data": None})
+    with _SHA_LOCK:
+        _SHA_CACHE.update({"key": None, "sha": ""})
+
+
+def _update_status() -> dict:
+    with _UPDATE_LOCK:
+        return dict(_UPDATE_STATUS)
+
+
+def _update_snapshot_status(**values) -> None:
+    with _UPDATE_LOCK:
+        _UPDATE_STATUS.update(values)
+    try:
+        doc = _load_json_file(SNAPSHOT_STATUS_FILE, {})
+        if not isinstance(doc, dict):
+            doc = {}
+        doc.update(values)
+        _save_json_file(SNAPSHOT_STATUS_FILE, doc)
+    except OSError:
+        pass
+
+
+def _post_update_work(candidate_ids: set[str], now: str, source: str = "upload", limit: int = 5) -> None:
+    """После изменения базы: каталог → разбор → алерты в канал → наблюдения."""
+    started = time.time()
+    _update_snapshot_status(warming=True, alerts=0, finished_at=None, error=None)
+    try:
+        with _WARM_LOCK:
+            try:
+                _catalog_base()
+            except Exception as exc:  # noqa: BLE001
+                print("warm catalog failed:", str(exc)[:200])
+            deals = _live_deals()
+            created: list[dict] = []
+            if candidate_ids:
+                try:
+                    created = _emit_alerts_from_deals(deals, candidate_ids, now, limit=limit)
+                except Exception as exc:  # noqa: BLE001
+                    print("alerts failed:", str(exc)[:200])
+                try:
+                    _notify_watchlist(deals, candidate_ids, now)
+                except Exception as exc:  # noqa: BLE001
+                    print("watchlist notify failed:", str(exc)[:200])
+        _update_snapshot_status(
+            warming=False,
+            finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            alerts=len(created),
+            duration=round(time.time() - started, 1),
+            error=None,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _update_snapshot_status(warming=False, error=str(exc)[:200])
 
 
 def _safe_avito_url(value: object) -> str:
@@ -1215,6 +1387,103 @@ def _listing_photos(row: object, limit: int = 4) -> list[str]:
         if len(result) >= limit:
             break
     return result
+
+
+JOURNAL_STATUSES = {"bought", "repair", "selling", "sold", "canceled"}
+
+
+def _int_price(value: object, default: int | None = None) -> int | None:
+    if value is None or value == "":
+        return default
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+    return max(0, min(100_000_000, number))
+
+
+def _journal_item_payload(item: dict) -> dict:
+    buy = _int_price(item.get("buy_price"), 0) or 0
+    extra = _int_price(item.get("extra_costs"), 0) or 0
+    sell = _int_price(item.get("sell_price"), None)
+    status = str(item.get("status") or "bought")
+    if status not in JOURNAL_STATUSES:
+        status = "bought"
+    invested = buy + extra
+    profit = (sell - invested) if (status == "sold" and sell is not None) else None
+    roi = (profit / invested) if (profit is not None and invested > 0) else None
+    return {
+        "id": str(item.get("id") or ""),
+        "title": str(item.get("title") or "")[:160],
+        "buy_price": buy,
+        "extra_costs": extra,
+        "sell_price": sell,
+        "status": status,
+        "city": str(item.get("city") or "")[:60],
+        "note": str(item.get("note") or "")[:500],
+        "created_at": item.get("created_at"),
+        "updated_at": item.get("updated_at"),
+        "sold_at": item.get("sold_at"),
+        "invested": invested,
+        "profit": profit,
+        "roi": roi,
+    }
+
+
+def _journal_summary(items: list[dict]) -> dict:
+    active = [x for x in items if x["status"] not in ("sold", "canceled")]
+    sold = [x for x in items if x["status"] == "sold"]
+    profit_total = sum(x["profit"] or 0 for x in sold if x.get("profit") is not None)
+    invested = sum(x["invested"] for x in active)
+    return {
+        "total": len(items),
+        "active": len(active),
+        "sold": len(sold),
+        "profit_total": int(profit_total),
+        "avg_profit": int(round(profit_total / len(sold))) if sold else 0,
+        "invested": int(invested),
+    }
+
+
+def _watch_item_payload(item: dict) -> dict:
+    return {
+        "id": str(item.get("id") or ""),
+        "query": str(item.get("query") or "")[:120],
+        "max_price": _int_price(item.get("max_price"), 0) or 0,
+        "city": str(item.get("city") or "")[:80],
+        "created_at": item.get("created_at"),
+    }
+
+
+def _watch_matches(deal, tokens: list[str], max_price: float, city_norm: str) -> bool:
+    if deal.tier == "SKIP" or deal.config is None:
+        return False
+    flags = deal.flags
+    if flags.exchange_only or flags.is_sold or flags.price_bait or flags.is_accessory:
+        return False
+    price = float(deal.listing.price or 0)
+    if price <= 0:
+        return False
+    if max_price and price > max_price:
+        return False
+    if city_norm and _norm_city(deal.listing.city) != city_norm:
+        return False
+    return _deal_matches(deal, tokens)
+
+
+def _watch_match_payload(deal) -> dict:
+    return {
+        "id": str(deal.listing.id),
+        "title": deal.config.label if deal.config else deal.listing.title,
+        "price": deal.listing.price,
+        "market": deal.adjusted_market or deal.market_base,
+        "profit": deal.profit,
+        "roi": deal.roi,
+        "city": deal.listing.city or "",
+        "url": _safe_avito_url(deal.listing.url),
+        "tier": deal.tier,
+        "score": deal.score,
+    }
 
 
 def _load_json_file(path: Path, default):
@@ -1321,7 +1590,33 @@ def _load_settings() -> dict:
     for key in ("contact_telegram", "contact_whatsapp", "contact_vk", "card_number", "card_holder"):
         settings[key] = str(settings.get(key) or "").strip()
     settings["contact_telegram"] = settings["contact_telegram"].lstrip("@")
+    for key in ("telegram_bot_token", "telegram_channel"):
+        settings[key] = str(settings.get(key) or "").strip()
+    channel = settings["telegram_channel"]
+    if channel.startswith("http://") or channel.startswith("https://") or "t.me/" in channel:
+        channel = re.sub(r"^https?://(t\.me|telegram\.me)/", "", channel).strip("/")
+    settings["telegram_channel"] = ("@" + channel) if channel and not channel.startswith("@") and not channel.lstrip("-").isdigit() else channel
     return settings
+
+
+def _admin_settings_view() -> dict:
+    view = dict(_load_settings())
+    token = str(view.pop("telegram_bot_token", "") or "")
+    view["telegram_token_set"] = bool(token)
+    return view
+
+
+def _telegram_config() -> tuple[str, str]:
+    """Токен бота и канал: из настроек админки, иначе из переменных окружения."""
+    settings = _load_settings()
+    token = str(settings.get("telegram_bot_token") or "").strip() or TELEGRAM_BOT_TOKEN
+    chat = str(settings.get("telegram_channel") or "").strip() or TELEGRAM_CHAT_ID
+    return token, chat
+
+
+def _telegram_configured() -> bool:
+    token, chat = _telegram_config()
+    return bool(token and chat)
 
 
 def _public_config() -> dict:
@@ -1416,11 +1711,24 @@ def _format_alert(deal, kind: str) -> str:
     return "\n".join(lines)[:3900]
 
 
-def _send_telegram(text: str, url: str = "") -> tuple[bool, str]:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+def _telegram_call(token: str, method: str, payload: dict, timeout: float = 10.0) -> dict:
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/{method}",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _send_telegram(text: str, url: str = "", chat_id: str | int | None = None) -> tuple[bool, str]:
+    token, channel = _telegram_config()
+    target = chat_id if chat_id not in (None, "") else channel
+    if not token or not target:
         return False, "not_configured"
     payload: dict = {
-        "chat_id": TELEGRAM_CHAT_ID,
+        "chat_id": target,
         "text": text,
         "disable_web_page_preview": False,
     }
@@ -1428,20 +1736,263 @@ def _send_telegram(text: str, url: str = "") -> tuple[bool, str]:
         payload["reply_markup"] = {
             "inline_keyboard": [[{"text": "Открыть на Авито", "url": url}]]
         }
-    request = urllib.request.Request(
-        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=6) as response:
-            data = json.loads(response.read().decode("utf-8"))
+        data = _telegram_call(token, "sendMessage", payload, timeout=6)
         if data.get("ok"):
             return True, "ok"
         return False, str(data.get("description") or "telegram error")[:200]
     except (urllib.error.URLError, OSError, ValueError) as exc:
         return False, str(exc)[:200]
+
+
+TG_LOCK = threading.Lock()
+
+
+def _load_tg_store() -> dict:
+    doc = _load_json_file(TG_LINKS_FILE, {})
+    if not isinstance(doc, dict):
+        doc = {}
+    for key in ("accounts", "codes", "bot"):
+        if not isinstance(doc.get(key), dict):
+            doc[key] = {}
+    return doc
+
+
+def _watch_chat_id(account_id: str) -> str | int | None:
+    with TG_LOCK:
+        store = _load_tg_store()
+        entry = (store.get("accounts") or {}).get(account_id)
+    if isinstance(entry, dict) and entry.get("chat_id") not in (None, ""):
+        return entry.get("chat_id")
+    return None
+
+
+def _telegram_bot_username(token: str, refresh: bool = False) -> str:
+    with TG_LOCK:
+        store = _load_tg_store()
+        cached = str((store.get("bot") or {}).get("username") or "")
+    if cached and not refresh:
+        return cached
+    try:
+        data = _telegram_call(token, "getMe", {}, timeout=8)
+    except (urllib.error.URLError, OSError, ValueError):
+        return ""
+    username = str((data.get("result") or {}).get("username") or "") if data.get("ok") else ""
+    if username:
+        with TG_LOCK:
+            store = _load_tg_store()
+            store.setdefault("bot", {})["username"] = username
+            _save_json_file(TG_LINKS_FILE, store)
+    return username
+
+
+def _format_watch_alert(deal, item: dict) -> str:
+    listing = deal.listing
+    name = deal.config.label if deal.config else listing.title
+    market = deal.adjusted_market or deal.market_base or 0
+    lines = [
+        "Наблюдение FlipScope",
+        "",
+        name,
+        f"Цена: {_fmt_money(listing.price)}" + (f" · рынок {_fmt_money(market)}" if market else ""),
+        f"Маржа: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))} · ROI {((deal.roi or 0) * 100):.1f}%".replace(".", ","),
+    ]
+    if listing.city:
+        lines.append(f"Город: {listing.city}")
+    if item.get("max_price"):
+        lines.append(f"Твой лимит: до {_fmt_money(item.get('max_price'))}")
+    if listing.url:
+        lines += ["", f"Открыть на Авито: {listing.url}"]
+    lines += ["", f"Сайт: {PUBLIC_BASE_URL}"]
+    return "\n".join(lines)[:3900]
+
+
+def _emit_alerts_from_deals(deals: list, candidate_ids: set[str], now: str, limit: int = 6) -> list[dict]:
+    """Алерты по новым лотам и упавшим ценам: запись в alerts.json + отправка в Telegram-канал."""
+    if not candidate_ids or not ALERT_TIERS or os.environ.get("FLIPSCOPE_INGEST_ALERTS", "1") == "0":
+        return []
+    candidates = [d for d in deals if str(d.listing.id) in candidate_ids and d.tier in ALERT_TIERS]
+    if not candidates:
+        return []
+    candidates.sort(key=lambda d: (-(float(d.profit or 0)), -float(d.score or 0)))
+    alert_state = _load_json_file(ALERT_STATE_FILE, {})
+    if not isinstance(alert_state, dict):
+        alert_state = {}
+    alerts = _load_json_file(ALERTS_FILE, [])
+    if not isinstance(alerts, list):
+        alerts = []
+    recent_alert_keys = {
+        (str(a.get("title") or ""), a.get("price"), str(a.get("city") or ""))
+        for a in alerts
+        if isinstance(a, dict)
+    }
+    created: list[dict] = []
+    for deal in candidates:
+        if len(created) >= max(1, limit):
+            break
+        lid = str(deal.listing.id)
+        previous = alert_state.get(lid) if isinstance(alert_state.get(lid), dict) else None
+        if previous and previous.get("tier") == deal.tier and float(previous.get("price") or 0) <= float(deal.listing.price):
+            continue
+        alert_key = (
+            str(deal.config.label if deal.config else deal.listing.title),
+            deal.listing.price,
+            str(deal.listing.city or ""),
+        )
+        if alert_key in recent_alert_keys:
+            continue
+        message = _format_alert(deal, deal.tier)
+        sent, telegram_status = _send_telegram(message, deal.listing.url)
+        record = {
+            "id": lid,
+            "kind": deal.tier,
+            "title": deal.config.label if deal.config else deal.listing.title,
+            "price": deal.listing.price,
+            "market": deal.adjusted_market or deal.market_base,
+            "profit": deal.profit,
+            "roi": deal.roi,
+            "risk": deal.risk_level,
+            "url": deal.listing.url,
+            "city": deal.listing.city,
+            "message": message,
+            "created_at": now,
+            "telegram": {"sent": sent, "status": telegram_status},
+        }
+        alerts.insert(0, record)
+        created.append(record)
+        recent_alert_keys.add(alert_key)
+        alert_state[lid] = {"tier": deal.tier, "price": deal.listing.price, "alerted_at": now}
+    if created:
+        _save_json_file(ALERTS_FILE, alerts[:100])
+        _save_json_file(ALERT_STATE_FILE, alert_state)
+    return created
+
+
+def _notify_watchlist(deals: list, candidate_ids: set[str], now: str) -> int:
+    """Личные уведомления в Telegram по наблюдениям («сообщи, если дешевле N»)."""
+    if not candidate_ids:
+        return 0
+    token, _channel = _telegram_config()
+    if not token:
+        return 0
+    with TG_LOCK:
+        store = _load_tg_store()
+        chat_map = {
+            str(acc_id): info.get("chat_id")
+            for acc_id, info in (store.get("accounts") or {}).items()
+            if isinstance(info, dict) and info.get("chat_id") not in (None, "")
+        }
+    if not chat_map:
+        return 0
+    sent_count = 0
+    for account_id, items in WATCH_STORE.all().items():
+        chat_id = chat_map.get(account_id)
+        if not chat_id:
+            continue
+        changed = False
+        updated_items: list[dict] = []
+        for raw_item in items:
+            item = dict(raw_item)
+            tokens = _normalize_query(str(item.get("query") or ""))
+            if not tokens:
+                updated_items.append(item)
+                continue
+            max_price = float(item.get("max_price") or 0)
+            city_norm = _norm_city(item.get("city")) if item.get("city") else ""
+            notified = set(str(x) for x in (item.get("notified_ids") or []))
+            matches = [
+                d for d in deals
+                if str(d.listing.id) in candidate_ids
+                and str(d.listing.id) not in notified
+                and _watch_matches(d, tokens, max_price, city_norm)
+            ]
+            matches.sort(key=lambda d: (-(float(d.profit or 0)), float(d.listing.price or 0)))
+            for deal in matches[:3]:
+                ok, _status = _send_telegram(_format_watch_alert(deal, item), _safe_avito_url(deal.listing.url), chat_id=chat_id)
+                notified.add(str(deal.listing.id))
+                changed = True
+                if ok:
+                    sent_count += 1
+            if len(notified) > 400:
+                notified = set(sorted(notified)[-400:])
+            item["notified_ids"] = sorted(notified)
+            updated_items.append(item)
+        if changed:
+            WATCH_STORE.replace(account_id, updated_items)
+    return sent_count
+
+
+def _handle_bot_update(accounts: dict, codes: dict, update: dict, token: str) -> None:
+    msg = update.get("message") if isinstance(update, dict) else None
+    if not isinstance(msg, dict):
+        return
+    text = str(msg.get("text") or "").strip()
+    chat = msg.get("chat") or {}
+    chat_id = chat.get("id") if isinstance(chat, dict) else None
+    if not chat_id or not text.startswith("/"):
+        return
+    cmd, _, arg = text.partition(" ")
+    cmd = cmd.split("@")[0].lower()
+    code = arg.strip().upper()
+    if cmd == "/start" and code:
+        entry = codes.get(code)
+        if isinstance(entry, dict) and float(entry.get("expires_at") or 0) > time.time():
+            account_id = str(entry.get("account_id") or "")
+            accounts[account_id] = {
+                "chat_id": chat_id,
+                "username": str(chat.get("username") or ""),
+                "linked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
+            codes.pop(code, None)
+            _send_telegram("Telegram подключён к FlipScope. Сюда будут приходить совпадения по твоему наблюдению за ценами. Отключить: /stop", "", chat_id=chat_id)
+        else:
+            _send_telegram("Ссылка для подключения устарела. Открой раздел «Наблюдение» на сайте и получи новую.", "", chat_id=chat_id)
+    elif cmd == "/stop":
+        for acc_id, info in list(accounts.items()):
+            if isinstance(info, dict) and str(info.get("chat_id")) == str(chat_id):
+                accounts.pop(acc_id, None)
+        _send_telegram("Уведомления FlipScope отключены.", "", chat_id=chat_id)
+    else:
+        _send_telegram("Привет! Это бот FlipScope. Чтобы получать совпадения по наблюдению, открой раздел «Наблюдение» на сайте и нажми «Подключить Telegram».", "", chat_id=chat_id)
+
+
+def _telegram_bot_loop() -> None:
+    """Фоновый приём сообщений бота (/start <код> привязывает Telegram к аккаунту)."""
+    while True:
+        token, _channel = _telegram_config()
+        if not token:
+            time.sleep(20)
+            continue
+        try:
+            with TG_LOCK:
+                offset = int(((_load_tg_store().get("bot") or {}).get("offset")) or 0)
+            try:
+                data = _telegram_call(token, "getUpdates", {"offset": offset, "timeout": 20, "allowed_updates": ["message"]}, timeout=30)
+            except (urllib.error.URLError, OSError, ValueError):
+                time.sleep(10)
+                continue
+            updates = data.get("result") if isinstance(data, dict) and data.get("ok") else []
+            if updates:
+                with TG_LOCK:
+                    store = _load_tg_store()
+                    accounts = store.setdefault("accounts", {})
+                    codes = store.setdefault("codes", {})
+                    for update in updates:
+                        try:
+                            upd_id = int(update.get("update_id") or 0)
+                            if upd_id >= offset:
+                                offset = upd_id + 1
+                            _handle_bot_update(accounts, codes, update, token)
+                        except Exception as exc:  # noqa: BLE001
+                            print("tg update failed:", str(exc)[:160])
+                    now_ts = time.time()
+                    for stale in [k for k, v in codes.items() if not isinstance(v, dict) or float(v.get("expires_at") or 0) <= now_ts]:
+                        codes.pop(stale, None)
+                    store.setdefault("bot", {})["offset"] = offset
+                    _save_json_file(TG_LINKS_FILE, store)
+        except Exception as exc:  # noqa: BLE001
+            print("telegram bot loop:", str(exc)[:160])
+            time.sleep(10)
 
 
 class AppHandler(BaseHTTPRequestHandler):
@@ -1642,7 +2193,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     },
                     "avito_meta": live_doc.get("meta", {}),
                     "alerts_count": len(alerts) if isinstance(alerts, list) else 0,
-                    "telegram_configured": bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID),
+                    "telegram_configured": _telegram_configured(),
                 },
                 set_client=client_id if is_new else None,
             )
@@ -1661,7 +2212,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 {
                     "alerts": alerts[:50] if isinstance(alerts, list) else [],
                     "alert_tiers": sorted(ALERT_TIERS),
-                    "telegram_configured": bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID),
+                    "telegram_configured": _telegram_configured(),
                 }
             )
             return
@@ -1679,6 +2230,14 @@ class AppHandler(BaseHTTPRequestHandler):
 
         if path == "/api/catalog":
             self._send_json(_build_catalog(parse_qs(urlparse(self.path).query)))
+            return
+
+        if path == "/api/journal":
+            self._handle_journal_get()
+            return
+
+        if path == "/api/watchlist":
+            self._handle_watchlist_get()
             return
 
         if path == "/api/opportunities":
@@ -1717,12 +2276,29 @@ class AppHandler(BaseHTTPRequestHandler):
             stats["accounts"] = account_stats.get("accounts", 0)
             stats["codes_active"] = sum(1 for item in items if item["status"] == "active")
             stats["codes_used"] = sum(1 for item in items if item["status"] == "used")
+            live_doc = _load_live_doc()
+            live_meta = live_doc.get("meta") if isinstance(live_doc.get("meta"), dict) else {}
+            status_doc = _update_status()
+            if not status_doc:
+                saved_status = _load_json_file(SNAPSHOT_STATUS_FILE, {})
+                status_doc = saved_status if isinstance(saved_status, dict) else {}
             self._send_json(
                 {
-                    "settings": _load_settings(),
+                    "settings": _admin_settings_view(),
                     "codes": items[:200],
                     "stats": stats,
                     "admin_configured": True,
+                    "snapshot": {
+                        "count": len(live_doc.get("listings") or []),
+                        "collected_at": live_meta.get("collected_at") or "",
+                        "source": live_meta.get("source") or "",
+                        "queries": len(live_meta.get("queries") or []),
+                        "deals_cache": DEALS_CACHE_FILE.is_file(),
+                        "catalog_cache": CATALOG_CACHE_FILE.is_file(),
+                        "update": status_doc,
+                    },
+                    "journal_total": sum(len(v) for v in JOURNAL_STORE.all().values()),
+                    "watch_total": sum(len(v) for v in WATCH_STORE.all().values()),
                 }
             )
             return
@@ -1810,6 +2386,30 @@ class AppHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/admin/settings":
             self._handle_admin_settings()
+            return
+        if path == "/api/admin/telegram/test":
+            self._handle_admin_telegram_test()
+            return
+        if path == "/api/admin/snapshot":
+            self._handle_admin_snapshot()
+            return
+        if path == "/api/admin/ingest":
+            self._handle_ingest(admin=True)
+            return
+        if path == "/api/journal/save":
+            self._handle_journal_save()
+            return
+        if path == "/api/journal/delete":
+            self._handle_journal_delete()
+            return
+        if path == "/api/watchlist/save":
+            self._handle_watchlist_save()
+            return
+        if path == "/api/watchlist/delete":
+            self._handle_watchlist_delete()
+            return
+        if path == "/api/watchlist/telegram-link":
+            self._handle_telegram_link()
             return
         if path == "/api/ingest-avito":
             self._handle_ingest()
@@ -2220,9 +2820,13 @@ class AppHandler(BaseHTTPRequestHandler):
             }
         )
 
-    def _handle_ingest(self) -> None:
+    def _handle_ingest(self, admin: bool = False) -> None:
         """Принимает выгрузку карточек из Chrome (avito.ru) и обновляет живую выборку."""
-        if not self._cors_allowed():
+        if admin:
+            if not self._is_admin():
+                self._send_json({"error": "Требуется вход владельца"}, 401)
+                return
+        elif not self._cors_allowed():
             self._send_json({"error": "Origin not allowed"}, 403, cors=True)
             return
         payload, error = self._read_json()
@@ -2302,7 +2906,6 @@ class AppHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Ни одной корректной карточки (нужны title и price > 0)"}, 400, cors=True)
             return
 
-        alerts_created: list[dict] = []
         with LIVE_LOCK:
             doc = _load_live_doc()
             existing: dict[str, dict] = {
@@ -2365,71 +2968,28 @@ class AppHandler(BaseHTTPRequestHandler):
                 }
             )
             _save_json_file(LIVE_FILE, {"meta": meta, "listings": listings})
+            # База изменилась: сбрасываем дисковые кэши, разбор и алерты — в фоне.
+            _invalidate_base_caches()
+            pending_candidates = set(candidate_ids)
 
-            # Автоматический разбор новых лотов и упавших цен → алерты.
-            # При массовом сборе можно временно отключить: FLIPSCOPE_INGEST_ALERTS=0.
-            if candidate_ids and ALERT_TIERS and os.environ.get("FLIPSCOPE_INGEST_ALERTS", "1") != "0":
-                try:
-                    deals = analyze_listings([Listing.from_dict(row) for row in listings], Settings())
-                except Exception:
-                    deals = []
-                alert_state = _load_json_file(ALERT_STATE_FILE, {})
-                if not isinstance(alert_state, dict):
-                    alert_state = {}
-                alerts = _load_json_file(ALERTS_FILE, [])
-                if not isinstance(alerts, list):
-                    alerts = []
-                recent_alert_keys = {
-                    (str(a.get("title") or ""), a.get("price"), str(a.get("city") or ""))
-                    for a in alerts
-                    if isinstance(a, dict)
-                }
-                for deal in deals:
-                    lid = str(deal.listing.id)
-                    if lid not in candidate_ids or deal.tier not in ALERT_TIERS:
-                        continue
-                    previous = alert_state.get(lid) if isinstance(alert_state.get(lid), dict) else None
-                    if (
-                        previous
-                        and previous.get("tier") == deal.tier
-                        and float(previous.get("price") or 0) <= float(deal.listing.price)
-                    ):
-                        continue
-                    alert_key = (
-                        str(deal.config.label if deal.config else deal.listing.title),
-                        deal.listing.price,
-                        str(deal.listing.city or ""),
-                    )
-                    if alert_key in recent_alert_keys:
-                        continue
-                    message = _format_alert(deal, deal.tier)
-                    sent, telegram_status = _send_telegram(message, deal.listing.url)
-                    record = {
-                        "id": lid,
-                        "kind": deal.tier,
-                        "title": deal.config.label if deal.config else deal.listing.title,
-                        "price": deal.listing.price,
-                        "market": deal.adjusted_market or deal.market_base,
-                        "profit": deal.profit,
-                        "roi": deal.roi,
-                        "risk": deal.risk_level,
-                        "url": deal.listing.url,
-                        "city": deal.listing.city,
-                        "message": message,
-                        "created_at": now,
-                        "telegram": {"sent": sent, "status": telegram_status},
-                    }
-                    alerts.insert(0, record)
-                    alerts_created.append(record)
-                    recent_alert_keys.add(alert_key)
-                    alert_state[lid] = {
-                        "tier": deal.tier,
-                        "price": deal.listing.price,
-                        "alerted_at": now,
-                    }
-                if alerts_created:
-                    _save_json_file(ALERTS_FILE, alerts[:100])
-                    _save_json_file(ALERT_STATE_FILE, alert_state)
+        if pending_candidates:
+            _update_snapshot_status(
+                source="monitor",
+                at=now,
+                total=len(listings),
+                warming=True,
+                alerts=0,
+                error=None,
+            )
+            threading.Thread(
+                target=_post_update_work,
+                args=(pending_candidates, now, "monitor"),
+                kwargs={"limit": 5},
+                daemon=True,
+                name="flipscope-update",
+            ).start()
+        else:
+            threading.Thread(target=_post_update_work, args=(set(), now, "monitor"), kwargs={"limit": 0}, daemon=True, name="flipscope-update").start()
 
         self._send_json(
             {
@@ -2439,13 +2999,397 @@ class AppHandler(BaseHTTPRequestHandler):
                 "updated": updated,
                 "total": len(listings),
                 "queries": queries,
-                "alerts": [
-                    {"id": a["id"], "kind": a["kind"], "price": a["price"], "telegram": a["telegram"]}
-                    for a in alerts_created
-                ],
+                "alerts": [],
+                "warming": bool(pending_candidates),
             },
             cors=True,
         )
+
+    def _read_raw_body(self, max_bytes: int) -> tuple[bytes | None, str | None]:
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None, "Некорректный Content-Length"
+        if size <= 0:
+            return None, "Пустой запрос"
+        if size > max_bytes:
+            return None, f"Слишком большой запрос (максимум {max_bytes // 1_000_000} МБ)"
+        data = self.rfile.read(size)
+        if "gzip" in (self.headers.get("Content-Encoding") or "").lower():
+            try:
+                data = gzip.decompress(data)
+            except OSError:
+                return None, "Некорректный gzip"
+        return data, None
+
+    def _handle_admin_telegram_test(self) -> None:
+        if not self._is_admin():
+            self._send_json({"error": "Требуется вход владельца"}, 401)
+            return
+        token, channel = _telegram_config()
+        if not token or not channel:
+            self._send_json({"error": "Сначала укажи токен бота и канал и нажми «Сохранить»."}, 400)
+            return
+        ok, status = _send_telegram(
+            "FlipScope: тестовое сообщение. Канал подключён — сюда будут приходить горячие лоты и лоты с упавшей ценой.",
+            "",
+        )
+        if ok:
+            self._send_json({"ok": True, "status": status})
+        else:
+            hint = ""
+            if "chat not found" in status.lower():
+                hint = " Проверь имя канала и что бот добавлен администратором канала."
+            elif "not enough rights" in status.lower() or "forbidden" in status.lower():
+                hint = " Выдай боту права администратора канала (публикация сообщений)."
+            self._send_json({"error": f"Telegram не принял сообщение: {status}.{hint}"}, 400)
+
+    def _handle_admin_snapshot(self) -> None:
+        """Полная загрузка нового снимка avito_live.json (обычный JSON или gzip)."""
+        if not self._is_admin():
+            self._send_json({"error": "Требуется вход владельца"}, 401)
+            return
+        raw, error = self._read_raw_body(SNAPSHOT_MAX_BODY)
+        if error or raw is None:
+            self._send_json({"error": error or "Пустой запрос"}, 400)
+            return
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json({"error": "Файл не похож на JSON снимка базы."}, 400)
+            return
+        if isinstance(doc, list):
+            doc = {"meta": {}, "listings": doc}
+        if not isinstance(doc, dict) or not isinstance(doc.get("listings"), list):
+            self._send_json({"error": "В файле нет списка listings — это не снимок базы FlipScope."}, 400)
+            return
+        rows = doc["listings"][:80_000]
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat(timespec="seconds")
+        uploaded_meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
+
+        with LIVE_LOCK:
+            old_doc = _load_live_doc()
+            old_by_id = {str(row.get("id")): row for row in old_doc.get("listings", []) if isinstance(row, dict) and row.get("id")}
+            cleaned: list[dict] = []
+            seen: set[str] = set()
+            candidate_ids: set[str] = set()
+            added = 0
+            updated = 0
+            for index, row in enumerate(rows):
+                if not isinstance(row, dict):
+                    continue
+                title = str(row.get("title") or "").strip()[:300]
+                try:
+                    price = int(round(float(row.get("price"))))
+                except (TypeError, ValueError):
+                    price = 0
+                if not title or price <= 0:
+                    continue
+                lid = str(row.get("id") or "").strip()[:64] or f"avito-{uuid.uuid4().hex[:12]}"
+                if lid in seen:
+                    continue
+                seen.add(lid)
+                item = dict(row)
+                item["id"] = lid
+                item["title"] = title
+                item["price"] = price
+                if not item.get("city"):
+                    item["city"] = _city_from_url(str(item.get("url") or "")) or "Россия"
+                item["source"] = "avito"
+                old = old_by_id.get(lid)
+                if isinstance(old, dict):
+                    old_price = int(float(old.get("price") or 0))
+                    history = old.get("price_history") if isinstance(old.get("price_history"), list) else []
+                    if old_price and old_price != price:
+                        history = list(history) + [
+                            {"price": old_price, "at": old.get("last_seen_at") or old.get("collected_at") or now}
+                        ]
+                        item["price_history"] = history[-20:]
+                        item["price_before"] = old_price
+                        if price < old_price:
+                            candidate_ids.add(lid)
+                    else:
+                        if history:
+                            item["price_history"] = history
+                        if old.get("price_before") and "price_before" not in item:
+                            item["price_before"] = old.get("price_before")
+                    item["first_seen_at"] = old.get("first_seen_at") or old.get("collected_at") or now
+                    if not item.get("collected_at"):
+                        item["collected_at"] = old.get("collected_at") or now
+                    if not item.get("photo") and old.get("photo") and not item.get("photos"):
+                        item["photo"] = old.get("photo")
+                        if old.get("photos"):
+                            item["photos"] = old.get("photos")
+                    updated += 1
+                else:
+                    item["first_seen_at"] = now
+                    if not item.get("collected_at"):
+                        item["collected_at"] = now
+                    added += 1
+                    candidate_ids.add(lid)
+                item["last_seen_at"] = now
+                cleaned.append(item)
+
+            if len(cleaned) < 50:
+                self._send_json({"error": "В снимке слишком мало корректных объявлений (нужно минимум 50)."}, 400)
+                return
+
+            old_meta = old_doc.get("meta") if isinstance(old_doc.get("meta"), dict) else {}
+            queries = old_meta.get("queries") if isinstance(old_meta.get("queries"), list) else []
+            for query in uploaded_meta.get("queries") or []:
+                if isinstance(query, str) and query and query not in queries:
+                    queries.append(query)
+            collected_at = str(uploaded_meta.get("collected_at") or "").strip()
+            if not collected_at or _parse_iso(collected_at) is None:
+                collected_at = now
+            meta = dict(uploaded_meta)
+            meta.update(
+                {
+                    "source": str(uploaded_meta.get("source") or "avito.ru (б/у, все города)")[:200],
+                    "collected_at": collected_at,
+                    "uploaded_at": now,
+                    "city": "Россия",
+                    "queries": queries[-2000:],
+                    "count": len(cleaned),
+                }
+            )
+            _save_json_file(LIVE_FILE, {"meta": meta, "listings": cleaned})
+            _invalidate_base_caches()
+            pending_candidates = set(candidate_ids)
+
+        _update_snapshot_status(
+            source="upload",
+            at=now,
+            collected_at=collected_at,
+            added=added,
+            updated=updated,
+            total=len(cleaned),
+            new_candidates=len(pending_candidates),
+            warming=True,
+            alerts=0,
+            finished_at=None,
+            error=None,
+        )
+        threading.Thread(
+            target=_post_update_work,
+            args=(pending_candidates, now, "upload"),
+            kwargs={"limit": 4},
+            daemon=True,
+            name="flipscope-update",
+        ).start()
+        self._send_json(
+            {
+                "ok": True,
+                "total": len(cleaned),
+                "added": added,
+                "updated": updated,
+                "candidates": len(pending_candidates),
+                "collected_at": collected_at,
+                "warming": True,
+                "message": "Снимок загружен. Каталог и разбор обновляются в фоне (обычно 10–60 секунд), алерты уйдут в Telegram-канал.",
+            }
+        )
+
+    def _require_account(self) -> str | None:
+        account_id, _ = self._account_context()
+        if not account_id:
+            self._send_json({"error": "Войди в аккаунт, чтобы пользоваться кабинетом.", "login_required": True}, 401)
+            return None
+        return account_id
+
+    def _handle_journal_get(self) -> None:
+        account_id = self._require_account()
+        if not account_id:
+            return
+        items = [_journal_item_payload(x) for x in JOURNAL_STORE.list(account_id)]
+        self._send_json({"ok": True, "items": items, "summary": _journal_summary(items)})
+
+    def _handle_journal_save(self) -> None:
+        account_id = self._require_account()
+        if not account_id:
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        title = str(payload.get("title") or "").strip()[:160]
+        if not title:
+            self._send_json({"error": "Укажи модель или название сделки."}, 400)
+            return
+        status = str(payload.get("status") or "bought")
+        if status not in JOURNAL_STATUSES:
+            status = "bought"
+        buy = _int_price(payload.get("buy_price"), 0) or 0
+        extra = _int_price(payload.get("extra_costs"), 0) or 0
+        sell = _int_price(payload.get("sell_price"), None)
+        if status == "sold" and sell is None:
+            self._send_json({"error": "Укажи цену продажи, чтобы закрыть сделку."}, 400)
+            return
+        existing = {x.get("id"): x for x in JOURNAL_STORE.list(account_id)}
+        item_id = str(payload.get("id") or "").strip()[:24]
+        prev = existing.get(item_id) if item_id else None
+        if prev is None:
+            if len(existing) >= 300:
+                self._send_json({"error": "В журнале уже 300 сделок — удали старые, чтобы добавить новую."}, 400)
+                return
+            item_id = uuid.uuid4().hex[:10]
+            prev = {}
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat(timespec="seconds")
+        item = {
+            "id": item_id,
+            "title": title,
+            "buy_price": buy,
+            "extra_costs": extra,
+            "sell_price": sell,
+            "status": status,
+            "city": str(payload.get("city") or "").strip()[:60],
+            "note": str(payload.get("note") or "").strip()[:500],
+            "created_at": prev.get("created_at") or now,
+            "updated_at": now,
+            "sold_at": (prev.get("sold_at") or now) if status == "sold" else None,
+        }
+        JOURNAL_STORE.upsert(account_id, item, limit=300)
+        items = [_journal_item_payload(x) for x in JOURNAL_STORE.list(account_id)]
+        self._send_json({"ok": True, "item": _journal_item_payload(item), "items": items, "summary": _journal_summary(items)})
+
+    def _handle_journal_delete(self) -> None:
+        account_id = self._require_account()
+        if not account_id:
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        item_id = str(payload.get("id") or "").strip()[:24]
+        if not item_id or not JOURNAL_STORE.delete(account_id, item_id):
+            self._send_json({"error": "Сделка не найдена"}, 404)
+            return
+        items = [_journal_item_payload(x) for x in JOURNAL_STORE.list(account_id)]
+        self._send_json({"ok": True, "items": items, "summary": _journal_summary(items)})
+
+    def _handle_watchlist_get(self) -> None:
+        account_id = self._require_account()
+        if not account_id:
+            return
+        raw_items = WATCH_STORE.list(account_id)
+        linked = bool(_watch_chat_id(account_id))
+        available = bool(_telegram_config()[0])
+        if not raw_items:
+            self._send_json({"ok": True, "items": [], "total_matches": 0, "new_matches": 0, "telegram_linked": linked, "telegram_available": available})
+            return
+        deals = _live_deals()
+        out = []
+        total_new = 0
+        updated_items: list[dict] = []
+        for raw_item in raw_items:
+            item = dict(raw_item)
+            tokens = _normalize_query(str(item.get("query") or ""))
+            max_price = float(item.get("max_price") or 0)
+            city_norm = _norm_city(item.get("city")) if item.get("city") else ""
+            seen = set(str(x) for x in (item.get("seen_ids") or []))
+            matches = [d for d in deals if tokens and _watch_matches(d, tokens, max_price, city_norm)]
+            matches.sort(key=lambda d: (float(d.listing.price or 0), -(float(d.profit or 0))))
+            new_count = sum(1 for d in matches if str(d.listing.id) not in seen)
+            total_new += new_count
+            seen.update(str(d.listing.id) for d in matches)
+            item["seen_ids"] = sorted(seen)[-400:]
+            updated_items.append(item)
+            out.append(
+                {
+                    **_watch_item_payload(item),
+                    "matches": [_watch_match_payload(d) for d in matches[:6]],
+                    "matches_total": len(matches),
+                    "new_count": new_count,
+                }
+            )
+        WATCH_STORE.replace(account_id, updated_items)
+        self._send_json(
+            {
+                "ok": True,
+                "items": out,
+                "total_matches": sum(i["matches_total"] for i in out),
+                "new_matches": total_new,
+                "telegram_linked": linked,
+                "telegram_available": available,
+            }
+        )
+
+    def _handle_watchlist_save(self) -> None:
+        account_id = self._require_account()
+        if not account_id:
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        query = str(payload.get("query") or "").strip()[:120]
+        if len(query) < 2:
+            self._send_json({"error": "Укажи модель или запрос — например, Vivo X300 Pro."}, 400)
+            return
+        max_price = _int_price(payload.get("max_price"), 0) or 0
+        city = str(payload.get("city") or "").strip()[:80]
+        existing = {x.get("id"): x for x in WATCH_STORE.list(account_id)}
+        item_id = str(payload.get("id") or "").strip()[:24]
+        prev = existing.get(item_id) if item_id else None
+        if prev is None:
+            if len(existing) >= 30:
+                self._send_json({"error": "Можно вести до 30 наблюдений — удали лишние."}, 400)
+                return
+            item_id = uuid.uuid4().hex[:10]
+            prev = {}
+        item = {
+            "id": item_id,
+            "query": query,
+            "max_price": max_price,
+            "city": city,
+            "created_at": prev.get("created_at") or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "notified_ids": prev.get("notified_ids") or [],
+            "seen_ids": prev.get("seen_ids") or [],
+        }
+        WATCH_STORE.upsert(account_id, item, limit=30)
+        self._send_json({"ok": True, "item": _watch_item_payload(item)})
+
+    def _handle_watchlist_delete(self) -> None:
+        account_id = self._require_account()
+        if not account_id:
+            return
+        payload, error = self._read_json()
+        if error or payload is None:
+            self._send_json({"error": error or "Некорректный запрос"}, 400)
+            return
+        item_id = str(payload.get("id") or "").strip()[:24]
+        if not item_id or not WATCH_STORE.delete(account_id, item_id):
+            self._send_json({"error": "Наблюдение не найдено"}, 404)
+            return
+        self._send_json({"ok": True})
+
+    def _handle_telegram_link(self) -> None:
+        account_id = self._require_account()
+        if not account_id:
+            return
+        token, _channel = _telegram_config()
+        if not token:
+            self._send_json({"error": "Telegram-бот ещё не настроен. Владелец подключает его в админке."}, 400)
+            return
+        username = _telegram_bot_username(token)
+        if not username:
+            self._send_json({"error": "Не удалось получить имя бота — проверь токен в админке."}, 400)
+            return
+        code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(10))
+        now_ts = time.time()
+        with TG_LOCK:
+            store = _load_tg_store()
+            codes = store.setdefault("codes", {})
+            for stale in [k for k, v in codes.items() if not isinstance(v, dict) or float(v.get("expires_at") or 0) <= now_ts]:
+                codes.pop(stale, None)
+            codes[code] = {"account_id": account_id, "expires_at": now_ts + 900}
+            store["codes"] = codes
+            store.setdefault("bot", {})["username"] = username
+            _save_json_file(TG_LINKS_FILE, store)
+            linked = isinstance((store.get("accounts") or {}).get(account_id), dict)
+        self._send_json({"ok": True, "url": f"https://t.me/{username}?start={code}", "linked": linked})
 
     def _handle_admin_login(self) -> None:
         if not ADMIN_PASSWORD:
@@ -2512,8 +3456,20 @@ class AppHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": "Цена вне диапазона"}, 400)
                     return
                 settings[key] = value
+        if "telegram_channel" in payload:
+            value = str(payload.get("telegram_channel") or "").strip()[:160]
+            if value.startswith("http://") or value.startswith("https://") or "t.me/" in value:
+                value = re.sub(r"^https?://(t\.me|telegram\.me)/", "", value).strip("/")
+            value = value.lstrip("@")
+            settings["telegram_channel"] = ("@" + value) if value and not value.lstrip("-").isdigit() else value
+        if payload.get("telegram_clear_token"):
+            settings["telegram_bot_token"] = ""
+        elif "telegram_bot_token" in payload:
+            value = str(payload.get("telegram_bot_token") or "").strip()[:200]
+            if value:
+                settings["telegram_bot_token"] = value
         _save_json_file(SETTINGS_FILE, settings)
-        self._send_json({"ok": True, "settings": _load_settings(), "public": _public_config()})
+        self._send_json({"ok": True, "settings": _admin_settings_view(), "public": _public_config()})
 
     def _handle_admin_create_code(self) -> None:
         if not self._is_admin():
@@ -2753,6 +3709,7 @@ def main() -> None:
     print(f"FlipScope открыт: http://{HOST}:{PORT}")
     print(f"Бесплатных поисков: {FREE_LIMIT}. Демо-промокод для безлимита: {PROMO_CODE}")
     print("Остановить сервер: Ctrl+C")
+    threading.Thread(target=_telegram_bot_loop, name="flipscope-tg-bot", daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), AppHandler).serve_forever()
 
 

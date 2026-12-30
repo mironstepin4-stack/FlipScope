@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import os
 import shutil
@@ -552,15 +553,68 @@ def copy_profile(source: Path, dest: Path) -> None:
     print("Готово. Теперь можно запускать: .\\.venv\\Scripts\\python.exe monitor.py --once")
 
 
-def post_json(url: str, payload: dict, timeout: float = 30.0) -> dict:
+_ADMIN_OPENER = None
+_ADMIN_SERVER = ""
+_ADMIN_PASSWORD = ""
+
+
+def _load_env_file() -> None:
+    path = ROOT / ".env"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def admin_login(server: str, password: str) -> None:
+    """Вход владельца на удалённом сервере (Amvera) — cookie остаётся в opener."""
+    global _ADMIN_OPENER, _ADMIN_SERVER, _ADMIN_PASSWORD
+    base = server.rstrip("/")
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     request = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        base + "/api/admin/login",
+        data=json.dumps({"password": password}).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+    with opener.open(request, timeout=20) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    if not data.get("ok"):
+        raise RuntimeError(data.get("error") or "вход владельца не удался")
+    _ADMIN_OPENER, _ADMIN_SERVER, _ADMIN_PASSWORD = opener, base, password
+
+
+def post_json(url: str, payload: dict, timeout: float = 30.0) -> dict:
+    global _ADMIN_OPENER
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    use_admin = _ADMIN_OPENER is not None and url.startswith(_ADMIN_SERVER)
+    opener = _ADMIN_OPENER if use_admin else urllib.request.build_opener()
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Сессия владельца истекла — входим заново и повторяем запрос.
+        if exc.code == 401 and use_admin and _ADMIN_PASSWORD:
+            admin_login(_ADMIN_SERVER, _ADMIN_PASSWORD)
+            retry = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            with _ADMIN_OPENER.open(retry, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        raise
 
 
 def server_alive(server: str) -> bool:
@@ -586,6 +640,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="FlipScope — автоматический монитор Авито")
     parser.add_argument("--server", default=os.environ.get("FLIPSCOPE_URL", DEFAULT_SERVER))
+    parser.add_argument("--admin-password", default=None, help="Пароль владельца для удалённого сервера (Amvera); по умолчанию из .env / FLIPSCOPE_ADMIN_PASSWORD")
     parser.add_argument("--profile", type=Path, default=PROFILE_DIR, help="Отдельный профиль Chrome для сбора")
     parser.add_argument("--chrome-path", default=None)
     parser.add_argument("--interval", type=int, default=180, help="Пауза между пачками запросов, секунд")
@@ -597,6 +652,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-profile", type=Path, default=None, help="Путь к User Data Chrome (по умолчанию LOCALAPPDATA)")
     parser.add_argument("--max-iterations", type=int, default=0, help="Ограничить число итераций (0 = без лимита)")
     args = parser.parse_args(argv)
+
+    _load_env_file()
+    target = args.server.rstrip("/")
+    is_local = ("127.0.0.1" in target) or ("localhost" in target) or ("0.0.0.0" in target)
+    if not is_local:
+        password = args.admin_password or os.environ.get("FLIPSCOPE_ADMIN_PASSWORD") or os.environ.get("AMVERA_ADMIN_PASSWORD") or os.environ.get("ADMIN_PASSWORD") or ""
+        if not password:
+            print("Для удалённого сервера нужен пароль владельца: --admin-password или ADMIN_PASSWORD в .env")
+            return 1
+        try:
+            admin_login(target, password)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Не удалось войти в админку {target}: {exc}")
+            return 1
+        print(f"Монитор работает с удалённым сервером {target} (вход владельца выполнен)")
 
     if args.copy_profile or args.copy_profile_only:
         source = args.source_profile or chrome_source_profile()
@@ -678,7 +748,8 @@ def main(argv: list[str] | None = None) -> int:
                             raise RuntimeError("Авито показал проверку безопасности/блокировку. Нужна пауза или обновление сессии профиля.")
                         if not rows:
                             raise RuntimeError("На странице не найдено карточек объявлений (возможно, изменилась разметка или выдана капча).")
-                        response = post_json(args.server.rstrip("/") + "/api/ingest-avito", {"query": query, "listings": rows})
+                        endpoint = args.server.rstrip("/") + ("/api/ingest-avito" if is_local else "/api/admin/ingest")
+                        response = post_json(endpoint, {"query": query, "listings": rows})
                         alerts = response.get("alerts") or []
                         elapsed = round(time.time() - started, 1)
                         log(

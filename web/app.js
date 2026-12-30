@@ -83,6 +83,19 @@
 
   const favorites = readFavorites();
 
+  const cabinet = {
+    tab: "deals",
+    deals: [],
+    summary: { total: 0, active: 0, sold: 0, profit_total: 0, avg_profit: 0, invested: 0 },
+    watch: [],
+    watchTotal: 0,
+    newMatches: 0,
+    tgLinked: false,
+    tgAvailable: false,
+    loaded: false,
+    loading: false,
+  };
+
   function readFavorites() {
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE_FAVORITES) || "[]");
@@ -1021,6 +1034,7 @@
       renderUsage();
       updatePaywall();
       renderProfile();
+      syncCabinetAfterAuth();
       if (!options.fromProfile) closeDialog($("#paywall-modal"));
       const login = data.account?.login || "";
       toast(data.promo
@@ -1065,6 +1079,7 @@
       renderUsage();
       updatePaywall();
       renderProfile();
+      syncCabinetAfterAuth();
       const name = data.usage?.account?.login || login;
       toast(`Вы вошли как ${name}. ${data.usage?.subscribed ? "Подписка активна." : data.usage?.revoked ? "Подписка отозвана владельцем." : "Подписка аккаунта не активна — продли её кодом."}`);
     } catch (error) {
@@ -1138,6 +1153,7 @@
       renderUsage();
       updatePaywall();
       renderProfile();
+      syncCabinetAfterAuth();
       const name = data.account?.login || login;
       toast(`Аккаунт ${name} создан! Подписка активирована до ${data.usage?.subscribed_until ? formatDate(data.usage.subscribed_until) : "…"}.`);
     } catch (error) {
@@ -1176,6 +1192,7 @@
       renderUsage();
       updatePaywall();
       renderProfile();
+      syncCabinetAfterAuth();
       const until = data.usage?.subscribed_until ? ` до ${formatDate(data.usage.subscribed_until)}` : "";
       toast(`Подписка продлена${until}.`);
     } catch (error) {
@@ -1203,6 +1220,7 @@
       renderUsage();
       updatePaywall();
       renderProfile();
+      syncCabinetAfterAuth();
       toast("Вы вышли из аккаунта на этом устройстве.");
     } catch {
       toast("Не удалось выйти. Попробуй ещё раз.");
@@ -1813,6 +1831,8 @@
       </div>
       ${renderDetailTools(deal)}
       <div class="detail-actions">
+        <button type="button" class="btn btn-ghost" data-add-journal="${escapeHtml(listing.id)}">${icon("plus", "ic ic-sm")} В мои сделки</button>
+        <button type="button" class="btn btn-ghost" data-share-deal="${escapeHtml(listing.id)}">${icon("copy", "ic ic-sm")} Поделиться</button>
         <button type="button" class="btn btn-ghost detail-fav ${favorites.has(dealFavKey(listing.id)) ? "active" : ""}" data-fav-key="${escapeHtml(dealFavKey(listing.id))}" aria-pressed="${favorites.has(dealFavKey(listing.id))}">${icon("heart")} ${favorites.has(dealFavKey(listing.id)) ? "В избранном" : "В избранное"}</button>
         <button type="button" class="btn btn-ghost" data-close="detail-modal">Закрыть</button>
         ${canOpen ? `<a class="btn btn-lime" href="${escapeHtml(listing.url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : ""}
@@ -2626,6 +2646,500 @@
   }
 
   // --- ЗАГРУЗКА ПОЛЬЗОВАТЕЛЯ ------------------------------------------------
+  // --- КАБИНЕТ: МОИ СДЕЛКИ И НАБЛЮДЕНИЕ --------------------------------------
+  const JOURNAL_STATUS_LABEL = { bought: "Купил", repair: "В ремонте", selling: "Продаю", sold: "Продан", canceled: "Отменена" };
+
+  function isLoggedIn() {
+    return Boolean(state.usage?.account?.login);
+  }
+
+  function journalDate(value) {
+    if (!value) return "";
+    try { return new Date(value).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); } catch { return ""; }
+  }
+
+  function renderJournal() {
+    const summary = cabinet.summary || {};
+    const setText = (id, value) => { const el = $(id); if (el) el.textContent = value; };
+    setText("#js-active", String(summary.active ?? 0));
+    setText("#js-sold", String(summary.sold ?? 0));
+    const profit = Number(summary.profit_total || 0);
+    const profitEl = $("#js-profit");
+    if (profitEl) {
+      profitEl.textContent = money(profit, true);
+      profitEl.classList.toggle("bad", profit < 0);
+      profitEl.classList.toggle("good", profit >= 0);
+    }
+    setText("#js-invested", money(summary.invested ?? 0));
+    const list = $("#journal-list");
+    const empty = $("#journal-empty");
+    const items = cabinet.deals || [];
+    if (!list || !empty) return;
+    if (!items.length) {
+      list.innerHTML = "";
+      empty.classList.remove("hidden");
+    } else {
+      empty.classList.add("hidden");
+      list.innerHTML = items.map((item) => {
+        const status = JOURNAL_STATUS_LABEL[item.status] ? item.status : "bought";
+        let profitHtml = "";
+        if (item.profit === null || item.profit === undefined) {
+          if (item.status !== "sold" && item.sell_price !== null && item.sell_price !== undefined) profitHtml = `<span>План продажи: <b>${money(item.sell_price)}</b></span>`;
+        } else {
+          profitHtml = `<span class="j-profit ${item.profit < 0 ? "bad" : ""}">${item.profit >= 0 ? "Прибыль" : "Убыток"}: ${money(item.profit, true)}${item.roi !== null && item.roi !== undefined ? ` · ROI ${percent(item.roi, 0)}` : ""}</span>`;
+        }
+        const meta = [item.city ? escapeHtml(item.city) : "", journalDate(item.created_at)].filter(Boolean).join(" · ");
+        return `<article class="journal-item">
+          <div class="journal-item-top">
+            <b>${escapeHtml(item.title)}</b>
+            <span class="journal-status st-${escapeHtml(status)}">${escapeHtml(JOURNAL_STATUS_LABEL[status])}</span>
+          </div>
+          <div class="journal-item-nums">
+            <span>Купил: <b>${money(item.buy_price)}</b></span>
+            <span>Расходы: <b>${money(item.extra_costs)}</b></span>
+            ${item.sell_price !== null && item.sell_price !== undefined ? `<span>Продал: <b>${money(item.sell_price)}</b></span>` : ""}
+            ${profitHtml}
+          </div>
+          ${item.note ? `<div class="journal-item-note">${escapeHtml(item.note)}</div>` : ""}
+          <div class="journal-item-actions">
+            ${status !== "sold" ? `<button type="button" class="watch-mini-btn" data-journal-sold="${escapeHtml(item.id)}">Отметить проданной</button>` : ""}
+            <button type="button" class="watch-mini-btn" data-journal-edit="${escapeHtml(item.id)}">Изменить</button>
+            <button type="button" class="watch-mini-btn danger" data-journal-delete="${escapeHtml(item.id)}">Удалить</button>
+          </div>
+          ${meta ? `<div class="journal-item-note">${meta}</div>` : ""}
+        </article>`;
+      }).join("");
+    }
+    const count = $("#cabinet-deals-count");
+    if (count) count.textContent = String(items.length);
+  }
+
+  function renderWatch() {
+    const items = cabinet.watch || [];
+    const list = $("#watch-list");
+    const empty = $("#watch-empty");
+    const count = $("#cabinet-watch-count");
+    if (count) count.textContent = String(items.length);
+    const tgTitle = $("#watch-tg-title");
+    const tgText = $("#watch-tg-text");
+    const tgBtn = $("#watch-tg-btn");
+    if (tgTitle && tgText && tgBtn) {
+      if (!cabinet.tgAvailable) {
+        tgTitle.textContent = "Уведомления в Telegram";
+        tgText.textContent = "Бот ещё не подключён владельцем. Совпадения по наблюдению будут видны здесь, на сайте.";
+        tgBtn.classList.add("hidden");
+      } else if (cabinet.tgLinked) {
+        tgTitle.textContent = "Telegram подключён";
+        tgText.textContent = "Совпадения по наблюдению приходят в личные сообщения. Отключить можно командой /stop в боте.";
+        tgBtn.classList.remove("hidden");
+        tgBtn.textContent = "Переподключить";
+      } else {
+        tgTitle.textContent = "Уведомления в Telegram";
+        tgText.textContent = "Нажми «Подключить Telegram» и запусти бота — совпадения по наблюдению придут в личные сообщения.";
+        tgBtn.classList.remove("hidden");
+        tgBtn.textContent = "Подключить Telegram";
+      }
+    }
+    if (!list || !empty) return;
+    if (!items.length) {
+      list.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    list.innerHTML = items.map((item) => {
+      const matches = item.matches || [];
+      const limitBits = [];
+      if (item.max_price) limitBits.push(`до ${money(item.max_price)}`);
+      if (item.city) limitBits.push(escapeHtml(item.city));
+      const matchesHtml = matches.length
+        ? matches.map((m) => {
+          const metaBits = [m.city ? escapeHtml(m.city) : "", m.market ? `рынок ${money(m.market)}` : ""].filter(Boolean).join(" · ");
+          const profit = Number(m.profit || 0);
+          const profitBit = m.profit !== null && m.profit !== undefined ? `<span>маржа ${money(profit, true)}</span>` : "";
+          return `<div class="watch-match">
+            <div>
+              <b>${escapeHtml(m.title || "Лот")}</b>
+              <small>${metaBits}</small>
+            </div>
+            <div class="watch-match-nums">
+              <b>${money(m.price)}</b>
+              ${profitBit}
+            </div>
+            <div class="watch-match-actions">
+              <button type="button" data-watch-search="${escapeHtml(m.title || item.query)}">Показать в поиске</button>
+              ${m.url ? `<a href="${escapeHtml(m.url)}" target="_blank" rel="noopener noreferrer">Открыть на Авито ${icon("external", "ic ic-sm")}</a>` : ""}
+            </div>
+          </div>`;
+        }).join("")
+        : '<div class="watch-no-matches">Сейчас подходящих лотов нет — пришлём уведомление, когда появятся.</div>';
+      const totalNote = item.matches_total > matches.length ? `<div class="watch-no-matches">Показаны первые ${matches.length} из ${item.matches_total} совпадений.</div>` : "";
+      return `<article class="watch-item">
+        <div class="watch-item-head">
+          <b>${escapeHtml(item.query)}</b>
+          ${limitBits.length ? `<span class="watch-limit">${limitBits.join(" · ")}</span>` : ""}
+          ${item.new_count ? `<span class="watch-new">+${item.new_count} новых</span>` : ""}
+          <div class="watch-item-actions">
+            <button type="button" class="watch-mini-btn" data-watch-edit="${escapeHtml(item.id)}">Изменить</button>
+            <button type="button" class="watch-mini-btn danger" data-watch-delete="${escapeHtml(item.id)}">Удалить</button>
+          </div>
+        </div>
+        ${matchesHtml}
+        ${totalNote}
+      </article>`;
+    }).join("");
+  }
+
+  function renderCabinet() {
+    const loggedIn = isLoggedIn();
+    $("#cabinet-guest")?.classList.toggle("hidden", loggedIn);
+    $("#cabinet-body")?.classList.toggle("hidden", !loggedIn);
+    const tab = cabinet.tab === "watch" ? "watch" : "deals";
+    $$("[data-cabinet-tab]").forEach((btn) => {
+      const active = btn.dataset.cabinetTab === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    $("#cabinet-deals-panel")?.classList.toggle("hidden", tab !== "deals");
+    $("#cabinet-watch-panel")?.classList.toggle("hidden", tab !== "watch");
+    const title = $("#cabinet-title");
+    if (title) title.innerHTML = tab === "watch" ? "Наблюдение за ценами<span>.</span>" : "Мои сделки<span>.</span>";
+    if (loggedIn) {
+      renderJournal();
+      renderWatch();
+    }
+  }
+
+  function updateCabinetBadge() {
+    const badge = $("#cabinet-count");
+    if (!badge) return;
+    const count = isLoggedIn() ? Number(cabinet.summary?.active || 0) : 0;
+    badge.textContent = String(count);
+    badge.classList.toggle("hidden", !count);
+  }
+
+  async function loadCabinet() {
+    if (!isLoggedIn()) {
+      cabinet.deals = [];
+      cabinet.watch = [];
+      cabinet.loaded = false;
+      cabinet.summary = { total: 0, active: 0, sold: 0, profit_total: 0, avg_profit: 0, invested: 0 };
+      updateCabinetBadge();
+      renderCabinet();
+      return;
+    }
+    if (cabinet.loading) return;
+    cabinet.loading = true;
+    try {
+      const [journalResp, watchResp] = await Promise.all([apiFetch("/api/journal"), apiFetch("/api/watchlist")]);
+      if (journalResp.status === 401 || watchResp.status === 401) {
+        cabinet.deals = [];
+        cabinet.watch = [];
+        cabinet.loaded = false;
+      } else {
+        const journal = await journalResp.json().catch(() => ({}));
+        const watch = await watchResp.json().catch(() => ({}));
+        if (journalResp.ok) {
+          cabinet.deals = Array.isArray(journal.items) ? journal.items : [];
+          cabinet.summary = journal.summary || cabinet.summary;
+        }
+        if (watchResp.ok) {
+          cabinet.watch = Array.isArray(watch.items) ? watch.items : [];
+          cabinet.watchTotal = Number(watch.total_matches || 0);
+          cabinet.newMatches = Number(watch.new_matches || 0);
+          cabinet.tgLinked = Boolean(watch.telegram_linked);
+          cabinet.tgAvailable = Boolean(watch.telegram_available);
+        }
+        cabinet.loaded = true;
+      }
+    } catch {
+      /* кабинет не критичен для загрузки страницы */
+    } finally {
+      cabinet.loading = false;
+      updateCabinetBadge();
+      if ($("#cabinet-modal")?.open) renderCabinet();
+    }
+  }
+
+  function openCabinet(tab) {
+    cabinet.tab = tab === "watch" ? "watch" : "deals";
+    renderCabinet();
+    openDialog($("#cabinet-modal"));
+    if (isLoggedIn()) loadCabinet();
+  }
+
+  function resetJournalForm() {
+    $("#journal-id").value = "";
+    $("#journal-title").value = "";
+    $("#journal-status").value = "bought";
+    $("#journal-buy").value = "";
+    $("#journal-extra").value = "";
+    $("#journal-sell").value = "";
+    $("#journal-note").value = "";
+    const title = $("#journal-form-title");
+    if (title) title.textContent = "Добавить сделку";
+    const submit = $("#journal-submit");
+    if (submit) submit.textContent = "Добавить сделку";
+    $("#journal-cancel")?.classList.add("hidden");
+    setFormError("journal-error", "");
+  }
+
+  function fillJournalForm(item) {
+    $("#journal-id").value = item.id || "";
+    $("#journal-title").value = item.title || "";
+    $("#journal-status").value = JOURNAL_STATUS_LABEL[item.status] ? item.status : "bought";
+    $("#journal-buy").value = item.buy_price ?? "";
+    $("#journal-extra").value = item.extra_costs ?? "";
+    $("#journal-sell").value = item.sell_price ?? "";
+    $("#journal-note").value = item.note || "";
+    const title = $("#journal-form-title");
+    if (title) title.textContent = "Изменить сделку";
+    const submit = $("#journal-submit");
+    if (submit) submit.textContent = "Сохранить изменения";
+    $("#journal-cancel")?.classList.remove("hidden");
+    setFormError("journal-error", "");
+  }
+
+  async function handleJournalSubmit(event) {
+    event.preventDefault();
+    const id = $("#journal-id").value.trim();
+    const title = $("#journal-title").value.trim();
+    const status = $("#journal-status").value || "bought";
+    const buyRaw = $("#journal-buy").value.trim();
+    const extraRaw = $("#journal-extra").value.trim();
+    const sellRaw = $("#journal-sell").value.trim();
+    setFormError("journal-error", "");
+    if (!title) {
+      setFormError("journal-error", "Укажи модель или название сделки.");
+      $("#journal-title")?.focus();
+      return;
+    }
+    if (status === "sold" && sellRaw === "") {
+      setFormError("journal-error", "Укажи цену продажи, чтобы закрыть сделку.");
+      $("#journal-sell")?.focus();
+      return;
+    }
+    const existing = cabinet.deals.find((x) => x.id === id);
+    const submit = $("#journal-submit");
+    setAuthButtonLoading(submit, true, "Сохраняем…");
+    try {
+      const response = await apiFetch("/api/journal/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: id || undefined,
+          title,
+          status,
+          buy_price: buyRaw === "" ? 0 : Number(buyRaw),
+          extra_costs: extraRaw === "" ? 0 : Number(extraRaw),
+          sell_price: sellRaw === "" ? null : Number(sellRaw),
+          city: existing?.city || "",
+          note: $("#journal-note").value.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось сохранить сделку");
+      cabinet.deals = Array.isArray(data.items) ? data.items : cabinet.deals;
+      cabinet.summary = data.summary || cabinet.summary;
+      const wasEdit = Boolean(id);
+      resetJournalForm();
+      renderJournal();
+      updateCabinetBadge();
+      toast(wasEdit ? "Сделка обновлена." : (status === "sold" ? "Сделка закрыта — прибыль посчитана." : "Сделка добавлена в журнал."));
+    } catch (error) {
+      setFormError("journal-error", error.message || "Не удалось сохранить сделку");
+    } finally {
+      setAuthButtonLoading(submit, false);
+    }
+  }
+
+  async function deleteJournalDeal(id) {
+    const item = cabinet.deals.find((x) => x.id === id);
+    if (!item) return;
+    if (!window.confirm(`Удалить сделку «${item.title}» из журнала?`)) return;
+    try {
+      const response = await apiFetch("/api/journal/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось удалить сделку");
+      cabinet.deals = Array.isArray(data.items) ? data.items : [];
+      cabinet.summary = data.summary || cabinet.summary;
+      if ($("#journal-id")?.value === id) resetJournalForm();
+      renderJournal();
+      updateCabinetBadge();
+      toast("Сделка удалена.");
+    } catch (error) {
+      toast(error.message || "Не удалось удалить сделку");
+    }
+  }
+
+  async function addDealFromDetail(dealId) {
+    const deal = state.deals.find((item) => String(item.listing?.id) === String(dealId));
+    if (!deal) return;
+    if (!isLoggedIn()) {
+      openCabinet("deals");
+      toast("Войди в аккаунт — после входа лот можно добавить в сделки.");
+      return;
+    }
+    const listing = deal.listing || {};
+    try {
+      const response = await apiFetch("/api/journal/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: deal.config || listing.title || "Телефон",
+          status: "bought",
+          buy_price: Number(listing.price || 0),
+          extra_costs: 0,
+          sell_price: null,
+          city: listing.city || "",
+          note: [listing.city || "", listing.url || ""].filter(Boolean).join(" · ").slice(0, 500),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось добавить сделку");
+      cabinet.deals = Array.isArray(data.items) ? data.items : cabinet.deals;
+      cabinet.summary = data.summary || cabinet.summary;
+      updateCabinetBadge();
+      openCabinet("deals");
+      renderJournal();
+      toast("Лот добавлен в «Мои сделки». Отметь статус, когда продашь.");
+    } catch (error) {
+      toast(error.message || "Не удалось добавить сделку");
+    }
+  }
+
+  function shareDeal(dealId) {
+    const deal = state.deals.find((item) => String(item.listing?.id) === String(dealId));
+    if (!deal) return;
+    const listing = deal.listing || {};
+    const lines = [
+      `${deal.config || listing.title || "Телефон"} — ${money(listing.price)}`,
+      deal.adjusted_market || deal.market_base ? `Рынок: ${money(deal.adjusted_market || deal.market_base)}` : "",
+      `Маржа: ${money(deal.profit, true)} · ROI ${percent(deal.roi, 1)}`,
+      listing.city ? `Город: ${listing.city}` : "",
+      listing.url ? `Объявление: ${listing.url}` : "",
+      `FlipScope: ${location.origin}/`,
+    ].filter(Boolean);
+    const text = lines.join("\n");
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast("Описание лота скопировано — можно вставить в чат.")).catch(() => toast("Не удалось скопировать — попробуй ещё раз."));
+    } else {
+      toast("Буфер обмена недоступен в этом браузере.");
+    }
+  }
+
+  async function handleWatchSubmit(event) {
+    event.preventDefault();
+    const id = $("#watch-id").value.trim();
+    const query = $("#watch-query").value.trim();
+    const maxRaw = $("#watch-max-price").value.trim();
+    const city = $("#watch-city").value.trim();
+    setFormError("watch-error", "");
+    if (query.length < 2) {
+      setFormError("watch-error", "Укажи модель или запрос — например, Vivo X300 Pro.");
+      $("#watch-query")?.focus();
+      return;
+    }
+    const submit = $("#watch-submit");
+    setAuthButtonLoading(submit, true, "Сохраняем…");
+    try {
+      const response = await apiFetch("/api/watchlist/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: id || undefined, query, max_price: maxRaw === "" ? 0 : Number(maxRaw), city }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось сохранить наблюдение");
+      $("#watch-id").value = "";
+      $("#watch-query").value = "";
+      $("#watch-max-price").value = "";
+      $("#watch-city").value = "";
+      await loadCabinet();
+      toast("Наблюдение сохранено — покажем подходящие лоты и пришлём уведомление, когда появится дешевле.");
+    } catch (error) {
+      setFormError("watch-error", error.message || "Не удалось сохранить наблюдение");
+    } finally {
+      setAuthButtonLoading(submit, false);
+      const wsubmit = $("#watch-submit");
+      if (wsubmit && !wsubmit.disabled) wsubmit.textContent = "Следить";
+    }
+  }
+
+  async function deleteWatchItem(id) {
+    try {
+      const response = await apiFetch("/api/watchlist/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось удалить наблюдение");
+      await loadCabinet();
+      toast("Наблюдение удалено.");
+    } catch (error) {
+      toast(error.message || "Не удалось удалить наблюдение");
+    }
+  }
+
+  async function connectWatchTelegram() {
+    try {
+      const response = await apiFetch("/api/watchlist/telegram-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Не удалось подключить Telegram");
+      window.open(data.url, "_blank", "noopener,noreferrer");
+      toast("Открыл бота в Telegram — нажми «Запустить», и уведомления подключены.");
+      setTimeout(() => { if (isLoggedIn()) loadCabinet(); }, 7000);
+      setTimeout(() => { if (isLoggedIn()) loadCabinet(); }, 16000);
+    } catch (error) {
+      toast(error.message || "Не удалось подключить Telegram");
+    }
+  }
+
+  function handleForgotPassword() {
+    const login = $("#profile-login-name")?.value?.trim() || "";
+    const config = state.config || {};
+    const message = `Здравствуйте! Забыл(а) пароль от FlipScope${login ? `. Логин: ${login}` : ""}. Помогите восстановить доступ.`;
+    const encoded = encodeURIComponent(message);
+    if (config.contact_telegram) {
+      const user = String(config.contact_telegram).replace(/^@/, "").trim();
+      if (user) {
+        window.open(`https://t.me/${encodeURIComponent(user)}?text=${encoded}`, "_blank", "noopener,noreferrer");
+        toast("Открыл чат с владельцем — отправь сообщение.");
+        return;
+      }
+    }
+    if (config.contact_whatsapp) {
+      const digits = String(config.contact_whatsapp).replace(/\D/g, "");
+      if (digits) {
+        window.open(`https://wa.me/${digits}?text=${encoded}`, "_blank", "noopener,noreferrer");
+        toast("Открыл WhatsApp владельца — отправь сообщение.");
+        return;
+      }
+    }
+    toast("Напиши владельцу в Telegram — он сбросит пароль и выдаст новый.");
+  }
+
+  function syncCabinetAfterAuth() {
+    cabinet.loaded = false;
+    if (isLoggedIn()) {
+      loadCabinet();
+    } else {
+      cabinet.deals = [];
+      cabinet.watch = [];
+      cabinet.summary = { total: 0, active: 0, sold: 0, profit_total: 0, avg_profit: 0, invested: 0 };
+      updateCabinetBadge();
+      if ($("#cabinet-modal")?.open) renderCabinet();
+    }
+  }
+
   async function loadConfig() {
     try {
       const response = await apiFetch("/api/config");
@@ -2666,6 +3180,7 @@
         updateSourceUI();
       }
       renderUsage();
+      if (state.usage?.account?.login) syncCabinetAfterAuth();
     } catch {
       state.usageReady = true;
       toast("Не удалось связаться с сервером. Запусти run.bat и обнови страницу.");
@@ -2733,6 +3248,79 @@
           renderLightbox();
           return;
         }
+      }
+      const openCabinetBtn = event.target.closest("[data-open-cabinet]");
+      if (openCabinetBtn) {
+        openCabinet();
+        return;
+      }
+      const cabinetTabBtn = event.target.closest("[data-cabinet-tab]");
+      if (cabinetTabBtn) {
+        cabinet.tab = cabinetTabBtn.dataset.cabinetTab === "watch" ? "watch" : "deals";
+        renderCabinet();
+        return;
+      }
+      if (event.target.closest("#cabinet-login-btn")) {
+        closeDialog($("#cabinet-modal"));
+        openProfile("login");
+        return;
+      }
+      const addJournalBtn = event.target.closest("[data-add-journal]");
+      if (addJournalBtn) {
+        addDealFromDetail(addJournalBtn.dataset.addJournal);
+        return;
+      }
+      const shareDealBtn = event.target.closest("[data-share-deal]");
+      if (shareDealBtn) {
+        shareDeal(shareDealBtn.dataset.shareDeal);
+        return;
+      }
+      const journalEditBtn = event.target.closest("[data-journal-edit]");
+      if (journalEditBtn) {
+        const item = cabinet.deals.find((x) => x.id === journalEditBtn.dataset.journalEdit);
+        if (item) fillJournalForm(item);
+        return;
+      }
+      const journalSoldBtn = event.target.closest("[data-journal-sold]");
+      if (journalSoldBtn) {
+        const item = cabinet.deals.find((x) => x.id === journalSoldBtn.dataset.journalSold);
+        if (item) {
+          fillJournalForm(item);
+          $("#journal-status").value = "sold";
+          $("#journal-sell")?.focus();
+        }
+        return;
+      }
+      const journalDeleteBtn = event.target.closest("[data-journal-delete]");
+      if (journalDeleteBtn) {
+        deleteJournalDeal(journalDeleteBtn.dataset.journalDelete);
+        return;
+      }
+      const watchEditBtn = event.target.closest("[data-watch-edit]");
+      if (watchEditBtn) {
+        const item = cabinet.watch.find((x) => x.id === watchEditBtn.dataset.watchEdit);
+        if (item) {
+          $("#watch-id").value = item.id || "";
+          $("#watch-query").value = item.query || "";
+          $("#watch-max-price").value = item.max_price || "";
+          $("#watch-city").value = item.city || "";
+          $("#watch-submit").textContent = "Сохранить";
+        }
+        return;
+      }
+      const watchDeleteBtn = event.target.closest("[data-watch-delete]");
+      if (watchDeleteBtn) {
+        deleteWatchItem(watchDeleteBtn.dataset.watchDelete);
+        return;
+      }
+      const watchSearchBtn = event.target.closest("[data-watch-search]");
+      if (watchSearchBtn) {
+        const query = watchSearchBtn.dataset.watchSearch || "";
+        closeDialog($("#cabinet-modal"));
+        $("#search-input").value = query;
+        updateClearButton();
+        runSearch(query);
+        return;
       }
       const favBtn = event.target.closest("[data-fav-key]");
       if (favBtn) {
@@ -3088,6 +3676,19 @@
       closeDialog($("#profile-modal"));
       openPaywall();
     });
+
+    $("#journal-form").addEventListener("submit", handleJournalSubmit);
+    $("#journal-form").addEventListener("input", () => setFormError("journal-error", ""));
+    $("#journal-status").addEventListener("change", () => setFormError("journal-error", ""));
+    $("#journal-cancel").addEventListener("click", resetJournalForm);
+    $("#watch-form").addEventListener("submit", handleWatchSubmit);
+    $("#watch-form").addEventListener("input", () => setFormError("watch-error", ""));
+    $("#watch-tg-btn").addEventListener("click", connectWatchTelegram);
+    $("#profile-cabinet-btn").addEventListener("click", () => {
+      closeDialog($("#profile-modal"));
+      openCabinet("deals");
+    });
+    $("#forgot-password-btn").addEventListener("click", handleForgotPassword);
 
     $("#promo-form").addEventListener("submit", activateCode);
     document.addEventListener("click", (event) => {

@@ -34,6 +34,7 @@
           <a href="#catalog">Каталог</a>
           <a href="#pro-tools" class="nav-pro">PRO <i>PRO</i></a>
           <button type="button" data-open-own>Мои объявления <span class="nav-counter" id="own-count">0</span></button>
+          <button type="button" data-open-cabinet>Сделки <span class="nav-counter" id="cabinet-count">0</span></button>
           <button type="button" data-open-about>Как считаем</button>
         </nav>
         <div class="header-actions">
@@ -684,7 +685,7 @@
             <button type="button" class="link-btn" data-profile-tab="register">Зарегистрироваться по коду →</button>
           </div>
           <div class="auth-alt">
-            <button type="button" class="link-btn" data-open-paywall>Забыли пароль? Напишите владельцу</button>
+            <button type="button" class="link-btn" id="forgot-password-btn">Забыли пароль? Написать владельцу</button>
           </div>
         </div>
 
@@ -736,10 +737,117 @@
 
         <div class="profile-actions">
           <a class="btn btn-lime hidden" id="profile-contact-btn" target="_blank" rel="noopener noreferrer">Связаться с владельцем</a>
+          <button type="button" class="btn btn-ghost" id="profile-cabinet-btn">Сделки и наблюдение</button>
           <button type="button" class="btn btn-ghost" id="profile-buy-btn">Оформить подписку</button>
           <button type="button" class="btn btn-ghost" data-close="profile-modal">Закрыть</button>
         </div>
         <div class="paywall-fineprint"><span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span><span>Подписка привязана к аккаунту (логин и пароль): не потеряется при очистке cookies, а код нельзя передать другому человеку. Максимум одно активное устройство на аккаунт. Оплата — напрямую владельцу на карту.</span></div>
+      </div>
+    </dialog>
+
+    <!-- КАБИНЕТ ПЕРЕКУПА: сделки и наблюдение за ценами -->
+    <dialog class="modal cabinet-modal" id="cabinet-modal">
+      <div class="modal-shell">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow small">Кабинет перекупа</div>
+            <h2 id="cabinet-title">Мои сделки<span>.</span></h2>
+          </div>
+          <button type="button" class="modal-close" data-close="cabinet-modal" aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-x"></use></svg></button>
+        </div>
+
+        <div class="cabinet-guest hidden" id="cabinet-guest">
+          <p>Войди в аккаунт — сделки и наблюдение за ценами сохраняются в аккаунте и доступны с любого устройства.</p>
+          <button type="button" class="btn btn-lime" id="cabinet-login-btn">Войти в аккаунт</button>
+        </div>
+
+        <div id="cabinet-body">
+          <div class="profile-tabs cabinet-tabs" id="cabinet-tabs" role="tablist" aria-label="Разделы кабинета">
+            <button type="button" class="profile-tab cabinet-tab active" id="cabinet-tab-deals" data-cabinet-tab="deals" role="tab" aria-selected="true">Сделки <span class="cabinet-tab-count" id="cabinet-deals-count">0</span></button>
+            <button type="button" class="profile-tab cabinet-tab" id="cabinet-tab-watch" data-cabinet-tab="watch" role="tab" aria-selected="false">Наблюдение <span class="cabinet-tab-count" id="cabinet-watch-count">0</span></button>
+          </div>
+
+          <!-- СДЕЛКИ -->
+          <div class="cabinet-panel" id="cabinet-deals-panel">
+            <div class="journal-summary" id="journal-summary">
+              <div><small>В работе</small><b id="js-active">0</b></div>
+              <div><small>Продано</small><b id="js-sold">0</b></div>
+              <div><small>Заработано</small><b id="js-profit" class="good">0 ₽</b></div>
+              <div><small>Вложено в активные</small><b id="js-invested">0 ₽</b></div>
+            </div>
+
+            <form class="journal-form" id="journal-form" novalidate>
+              <input type="hidden" id="journal-id" />
+              <div class="order-title" id="journal-form-title">Добавить сделку</div>
+              <div class="journal-row">
+                <label class="auth-field journal-title-field"><span>Модель или название</span>
+                  <input id="journal-title" maxlength="160" placeholder="Например, Vivo X300 Pro 512GB" required />
+                </label>
+                <label class="auth-field"><span>Статус</span>
+                  <select id="journal-status">
+                    <option value="bought">Купил</option>
+                    <option value="repair">В ремонте</option>
+                    <option value="selling">Продаю</option>
+                    <option value="sold">Продан</option>
+                  </select>
+                </label>
+              </div>
+              <div class="journal-row journal-row-3">
+                <label class="auth-field"><span>Цена покупки, ₽</span>
+                  <input id="journal-buy" type="number" min="0" step="100" inputmode="numeric" placeholder="45000" />
+                </label>
+                <label class="auth-field"><span>Расходы: ремонт, доставка, ₽</span>
+                  <input id="journal-extra" type="number" min="0" step="100" inputmode="numeric" placeholder="0" />
+                </label>
+                <label class="auth-field" id="journal-sell-field"><span>Цена продажи, ₽ <small>для проданных</small></span>
+                  <input id="journal-sell" type="number" min="0" step="100" inputmode="numeric" placeholder="62000" />
+                </label>
+              </div>
+              <label class="auth-field"><span>Заметка <small>необязательно</small></span>
+                <input id="journal-note" maxlength="500" placeholder="Город, продавец, что проверить, кому продал…" />
+              </label>
+              <div class="form-error hidden" id="journal-error" role="alert"></div>
+              <div class="journal-form-actions">
+                <button type="submit" class="btn btn-lime" id="journal-submit">Добавить сделку</button>
+                <button type="button" class="btn btn-ghost hidden" id="journal-cancel">Отмена</button>
+              </div>
+            </form>
+
+            <div class="journal-list" id="journal-list"></div>
+            <div class="journal-empty hidden" id="journal-empty">Сделок пока нет. Добавь первую в форме выше — или нажми «В мои сделки» в разборе любого лота.</div>
+          </div>
+
+          <!-- НАБЛЮДЕНИЕ ЗА ЦЕНАМИ -->
+          <div class="cabinet-panel hidden" id="cabinet-watch-panel">
+            <form class="watch-form" id="watch-form" novalidate>
+              <input type="hidden" id="watch-id" />
+              <label class="auth-field watch-query-field"><span>Модель или запрос</span>
+                <input id="watch-query" maxlength="120" placeholder="Например, Vivo X300 Pro" required />
+              </label>
+              <label class="auth-field"><span>Цена до, ₽ <small>0 — любая</small></span>
+                <input id="watch-max-price" type="number" min="0" step="500" inputmode="numeric" placeholder="40000" />
+              </label>
+              <label class="auth-field"><span>Город <small>пусто — все</small></span>
+                <input id="watch-city" list="city-options" maxlength="80" placeholder="Москва" />
+              </label>
+              <button type="submit" class="btn btn-lime" id="watch-submit">Следить</button>
+            </form>
+            <div class="form-error hidden" id="watch-error" role="alert"></div>
+
+            <div class="watch-tg" id="watch-tg">
+              <div class="watch-tg-info">
+                <b id="watch-tg-title">Уведомления в Telegram</b>
+                <span id="watch-tg-text">Подключи бота — совпадения по наблюдению придут в личные сообщения.</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="watch-tg-btn">Подключить Telegram</button>
+            </div>
+
+            <div class="watch-list" id="watch-list"></div>
+            <div class="watch-empty hidden" id="watch-empty">Наблюдений пока нет. Добавь модель и лимит цены — покажем подходящие лоты и пришлём уведомление, когда появится дешевле.</div>
+          </div>
+        </div>
+
+        <div class="paywall-fineprint"><span class="note-i" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-info"></use></svg></span><span>Сделки и наблюдения хранятся в аккаунте и доступны с любого устройства после входа. Уведомления в Telegram приходят только после подключения бота кнопкой выше; совпадения также видны здесь, в разделе «Наблюдение».</span></div>
       </div>
     </dialog>
 
@@ -779,6 +887,7 @@
           <div class="about-box"><b>Данные и Авито</b><span>Вкладка «Авито live» — б/у телефоны 2020–2026 годов по всем городам: флагманы и субфлагманы Apple, Samsung, Xiaomi/Redmi/Poco, Vivo, OPPO, OnePlus, Realme, Honor, Google Pixel, Nothing, Huawei. Фото до 4 штук на лот берутся из карточек Авито. Новые аппараты и магазинные «запечатанные» лоты отфильтровываются. Монитор <b>monitor.py</b> умеет обновлять базу по расписанию и формировать сигналы. Демо-лоты синтетические.</span></div>
           <div class="about-box"><b>Что даёт подписка</b><span>Безлимитные поиски, сравнение до 4 вариантов одного телефона (цена, состояние, продавец, доставка, вложения), топ возможностей «Где заработать сегодня» с фильтром по бюджету и город, чек-лист осмотра при встрече с заметками и готовое сообщение для торга. Оплата — напрямую владельцу на карту; код привязывается к аккаунту.</span></div>
           <div class="about-box"><b>Не гарантия прибыли</b><span>Скоринг — ориентир по заложенным правилам. Проверяй IMEI, iCloud/Google-блокировки, состояние экрана, камер и Face ID лично до оплаты.</span></div>
+          <div class="about-box"><b>Оплата и условия подписки</b><span>Оплата — напрямую владельцу на карту или по реквизитам из окна подписки. После оплаты владелец выдаёт одноразовый код: он привязывается к аккаунту и открывает безлимит на 30 или 90 дней. Если код не сработал или доступ не открылся — напиши владельцу, он заменит код или вернёт оплату. Возврат за неиспользованные дни — по договорённости с владельцем.</span></div>
         </div>
         <div class="attribution">
           <b>Изображения и 3D-модель</b>

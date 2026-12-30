@@ -76,6 +76,13 @@
     .toast { position:fixed; right:18px; bottom:18px; z-index:20; max-width:360px; padding:11px 14px; color:#eef0f2; background:#1a1d25; border:1px solid rgba(196,238,105,.25); border-radius:11px; font-size:11px; line-height:1.5; box-shadow:0 14px 34px rgba(0,0,0,.4); opacity:0; transform:translateY(10px); pointer-events:none; transition:.25s; }
     .toast.show { opacity:1; transform:none; }
     .login-error { margin-top:10px; color:var(--red); font-size:12px; min-height:16px; }
+    .btn:disabled { opacity:.5; cursor:not-allowed; }
+    .row2 .btn { width:100%; }
+    .snapshot-meta { display:grid; gap:4px; margin:8px 0 10px; padding:10px 12px; background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:9px; color:#c9ccd3; font-size:11px; line-height:1.45; }
+    .snapshot-meta b { color:#f1f2f4; font-weight:600; }
+    .snapshot-meta small { color:#8b8f9b; font-size:10.5px; }
+    .snapshot-meta .err { color:var(--red); }
+    .tg-status { margin-top:9px; color:#a5a9b3; font-size:10.5px; line-height:1.45; min-height:15px; }
     @media (max-width: 880px) { .grid { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media (max-width: 520px) { .wrap { width:calc(100% - 24px); padding-top:16px; } .row2 { grid-template-columns:1fr; } .top { flex-wrap:wrap; } .admin-tag { display:none; } .card { padding:14px; } }
   </style>
@@ -156,6 +163,41 @@
             </div>
             <button type="submit" class="btn" style="width:100%; margin-top:13px;">Сохранить настройки</button>
           </form>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card" id="tg-card">
+          <div class="eyebrow">Автопостинг</div>
+          <h2>Telegram-канал</h2>
+          <p class="hint">Сюда приходят горячие лоты и лоты с упавшей ценой. Создай бота у @BotFather, добавь его администратором в канал (с правом публикации сообщений) и вставь токен и @username канала или его числовой id.</p>
+          <form id="telegram-form" novalidate>
+            <label>Токен бота <small id="tg-token-state">не задан</small>
+              <input id="set-tg-token" type="password" maxlength="200" placeholder="123456789:AA…" autocomplete="off" />
+            </label>
+            <label class="field">Канал <small>@username или id вида -100…</small>
+              <input id="set-tg-channel" maxlength="160" placeholder="@flipscope_lots" />
+            </label>
+            <div class="row2" style="margin-top:13px;">
+              <button type="submit" class="btn btn-lime">Сохранить</button>
+              <button type="button" class="btn" id="tg-test-btn">Проверить отправку</button>
+            </div>
+            <div class="tg-status" id="tg-status"></div>
+          </form>
+        </div>
+
+        <div class="card" id="snapshot-card">
+          <div class="eyebrow">Живая база</div>
+          <h2>Обновление базы</h2>
+          <div class="snapshot-meta" id="snapshot-meta">Загружаем данные…</div>
+          <p class="hint">Загрузи новый файл <b>avito_live.json</b> (его собирает монитор на ПК). Сервер сам пересчитает каталог и разбор лотов, а по новым лотам и упавшим ценам отправит алерты в Telegram-канал. Файл сжимается прямо в браузере, поэтому даже 30 МБ уходят быстро.</p>
+          <input type="file" id="snapshot-file" accept=".json,application/json" hidden />
+          <div class="row2">
+            <button type="button" class="btn btn-lime" id="snapshot-pick">Выбрать файл…</button>
+            <button type="button" class="btn" id="snapshot-upload" disabled>Загрузить</button>
+          </div>
+          <div class="muted" id="snapshot-file-label" style="margin-top:8px;">Файл не выбран</div>
+          <div class="muted" id="snapshot-status" style="margin-top:6px;"></div>
         </div>
       </div>
 
