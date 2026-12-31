@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from phone_hunter.models import Listing
 from phone_hunter.normalize import extract_flags, parse_phone
-from phone_hunter.scoring import Deal, Settings, analyze_listings
+from phone_hunter.scoring import Deal, Settings, analyze_listings, trim_price_outliers
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
@@ -61,6 +61,11 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 ACCOUNTS_FILE = DATA_DIR / "accounts.json"
 DEALS_CACHE_FILE = DATA_DIR / "deals_cache.pkl"
 CATALOG_CACHE_FILE = DATA_DIR / "catalog_cache.json"
+# Версия формата/логики кэшей: поднимать при изменении скоринга или чистки цен,
+# чтобы старые кэши с тем же SHA базы не использовались.
+CACHE_VERSION = 2
+# Минимум чистых объявлений, чтобы показывать медианную цену модели в каталоге.
+LOW_CONFIDENCE_COUNT = 3
 JOURNAL_FILE = DATA_DIR / "journal.json"
 WATCH_FILE = DATA_DIR / "watchlist.json"
 TG_LINKS_FILE = DATA_DIR / "telegram_links.json"
@@ -838,12 +843,12 @@ def _price_stats(prices: list[float]) -> tuple[int, int, int] | None:
     """Количество, минимум и медиана по «реалистичным» ценам (отсекаем явный мусор)."""
     if not prices:
         return None
-    ordered = sorted(prices)
-    median = ordered[len(ordered) // 2] if len(ordered) % 2 else (ordered[len(ordered) // 2 - 1] + ordered[len(ordered) // 2]) / 2
-    realistic = [price for price in ordered if price >= median * 0.3]
-    if realistic:
-        ordered = realistic
-    return len(ordered), round(ordered[0]), round(median)
+    kept = trim_price_outliers([int(round(p)) for p in prices if p and p > 0])
+    if not kept:
+        return None
+    n = len(kept)
+    median = kept[n // 2] if n % 2 else (kept[n // 2 - 1] + kept[n // 2]) / 2
+    return n, round(kept[0]), round(median)
 
 
 def _catalog_base() -> dict:
@@ -861,7 +866,12 @@ def _catalog_base() -> dict:
     if sha and CATALOG_CACHE_FILE.is_file():
         try:
             cached_doc = json.loads(CATALOG_CACHE_FILE.read_text(encoding="utf-8"))
-            if isinstance(cached_doc, dict) and cached_doc.get("live_sha") == sha and isinstance(cached_doc.get("data"), dict):
+            if (
+                isinstance(cached_doc, dict)
+                and cached_doc.get("live_sha") == sha
+                and cached_doc.get("cache_version") == CACHE_VERSION
+                and isinstance(cached_doc.get("data"), dict)
+            ):
                 with _CATALOG_LOCK:
                     _CATALOG_CACHE["key"] = cache_key
                     _CATALOG_CACHE["data"] = cached_doc["data"]
@@ -874,7 +884,12 @@ def _catalog_base() -> dict:
         if sha and CATALOG_CACHE_FILE.is_file():
             try:
                 cached_doc = json.loads(CATALOG_CACHE_FILE.read_text(encoding="utf-8"))
-                if isinstance(cached_doc, dict) and cached_doc.get("live_sha") == sha and isinstance(cached_doc.get("data"), dict):
+                if (
+                    isinstance(cached_doc, dict)
+                    and cached_doc.get("live_sha") == sha
+                    and cached_doc.get("cache_version") == CACHE_VERSION
+                    and isinstance(cached_doc.get("data"), dict)
+                ):
                     with _CATALOG_LOCK:
                         _CATALOG_CACHE["key"] = cache_key
                         _CATALOG_CACHE["data"] = cached_doc["data"]
@@ -894,10 +909,21 @@ def _compute_catalog_base(sha: str, cache_key) -> dict:
         config = parse_phone(title, description)
         if config is None:
             continue
-        # «Только обмен», «продано» и «цена-приманка» — не реальные продажи:
-        # цена условная, в статистику каталога такие лоты не идут.
-        flags = extract_flags(title, description)
-        if flags.exchange_only or flags.is_sold or flags.price_bait:
+        # Не реальные продажи чистого телефона: обмен, проданные, приманки,
+        # аренда (цена за день), аксессуары/запчасти, заблокированные iCloud,
+        # реплики, дефектные («требуется ремонт») и рефы — в статистику цен не идут.
+        flags = extract_flags(title, description, str(row.get("condition") or ""))
+        if (
+            flags.exchange_only
+            or flags.is_sold
+            or flags.price_bait
+            or flags.is_accessory
+            or flags.is_parts
+            or flags.is_locked
+            or flags.is_rental
+            or flags.is_fake
+            or flags.is_refurb
+        ):
             continue
         brands[config.brand] = brands.get(config.brand, 0) + 1
         group = groups.setdefault(
@@ -923,7 +949,9 @@ def _compute_catalog_base(sha: str, cache_key) -> dict:
             group["photo"] = photo
         if not group["sample_url"] and row.get("url"):
             group["sample_url"] = _safe_avito_url(row.get("url"))
-        if price <= 0:
+        # Реальный рабочий смартфон не может стоить меньше 1000 ₽ —
+        # это «цена в тысячах», аренда за день или приманка.
+        if price < 1000:
             continue
         group["all_prices"].append(price)
         if not city_norm:
@@ -963,7 +991,7 @@ def _compute_catalog_base(sha: str, cache_key) -> dict:
     if sha:
         try:
             tmp = CATALOG_CACHE_FILE.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"live_sha": sha, "data": data}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.write_text(json.dumps({"live_sha": sha, "cache_version": CACHE_VERSION, "data": data}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             tmp.replace(CATALOG_CACHE_FILE)
         except OSError:
             pass
@@ -1017,6 +1045,9 @@ def _build_catalog(params: dict) -> dict:
                 "count": count,
                 "min_price": min_price,
                 "median_price": median_price,
+                # Мало чистых объявлений — медиана по 1–2 лотам ненадёжна,
+                # в интерфейсе показываем «мало данных» вместо цены.
+                "low_confidence": count < LOW_CONFIDENCE_COUNT,
                 "cities": cities_count,
                 "sample_url": item["sample_url"],
                 "photo": photo,
@@ -1138,6 +1169,8 @@ def _quality_deal(deal) -> bool:
     if (
         deal.flags.is_accessory
         or deal.flags.is_parts
+        or deal.flags.is_locked
+        or deal.flags.is_rental
         or deal.flags.is_fake
         or deal.flags.exchange_only
         or deal.flags.is_sold
@@ -1293,7 +1326,12 @@ def _load_deals_disk_cache(sha: str) -> list | None:
             doc = pickle.load(fh)
     except Exception:
         return None
-    if not isinstance(doc, dict) or doc.get("live_sha") != sha or not isinstance(doc.get("deals"), list):
+    if (
+        not isinstance(doc, dict)
+        or doc.get("live_sha") != sha
+        or doc.get("version") != CACHE_VERSION
+        or not isinstance(doc.get("deals"), list)
+    ):
         return None
     deals = doc["deals"]
     if deals and not isinstance(deals[0], Deal):
@@ -1307,7 +1345,7 @@ def _save_deals_disk_cache(sha: str, deals: list) -> None:
     try:
         tmp = DEALS_CACHE_FILE.with_suffix(".tmp")
         with tmp.open("wb") as fh:
-            pickle.dump({"live_sha": sha, "version": 1, "deals": deals}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            pickle.dump({"live_sha": sha, "version": CACHE_VERSION, "deals": deals}, fh, protocol=pickle.HIGHEST_PROTOCOL)
         tmp.replace(DEALS_CACHE_FILE)
     except OSError:
         pass
@@ -1587,7 +1625,16 @@ def _watch_matches(deal, tokens: list[str], max_price: float, city_norm: str) ->
     if deal.tier == "SKIP" or deal.config is None:
         return False
     flags = deal.flags
-    if flags.exchange_only or flags.is_sold or flags.price_bait or flags.is_accessory:
+    if (
+        flags.exchange_only
+        or flags.is_sold
+        or flags.price_bait
+        or flags.is_accessory
+        or flags.is_parts
+        or flags.is_locked
+        or flags.is_rental
+        or flags.is_fake
+    ):
         return False
     price = float(deal.listing.price or 0)
     if price <= 0:
@@ -2639,6 +2686,10 @@ class AppHandler(BaseHTTPRequestHandler):
             and not deal.flags.exchange_only
             and not deal.flags.is_sold
             and not deal.flags.price_bait
+            and not deal.flags.is_locked
+            and not deal.flags.is_rental
+            and not deal.flags.is_fake
+            and not deal.flags.is_parts
             # В живой базе неопознанные объявления — это в основном зарядки, чехлы и запчасти:
             # в результатах поиска по модели им не место.
             and not (source == "avito" and deal.config is None)
@@ -2866,7 +2917,15 @@ class AppHandler(BaseHTTPRequestHandler):
 
         for deal in deals:
             listing = deal.listing
-            if deal.flags.is_sold or deal.flags.price_bait or deal.flags.is_parts or deal.flags.is_fake:
+            if (
+                deal.flags.is_sold
+                or deal.flags.price_bait
+                or deal.flags.is_parts
+                or deal.flags.is_fake
+                or deal.flags.is_locked
+                or deal.flags.is_rental
+                or deal.flags.is_accessory
+            ):
                 continue
             haystack = _match_norm(
                 " ".join(

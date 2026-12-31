@@ -103,6 +103,8 @@ def _is_clean_for_market(flags: Flags) -> bool:
         flags.is_accessory
         or flags.is_fake
         or flags.is_parts
+        or flags.is_locked
+        or flags.is_rental
         or flags.is_refurb
         or flags.is_esim_only
         or flags.is_new_sealed
@@ -111,6 +113,30 @@ def _is_clean_for_market(flags: Flags) -> bool:
         or flags.is_sold
         or flags.price_bait
     )
+
+
+# Насколько цена должна отстоять от медианы, чтобы считать её выбросом.
+# Сверху ограничение мягкое (новые/комплект дороже), снизу жёсткое: «цена в тысячах»,
+# приманки, аренда и битые лоты не должны утаскивать медиану рынка вниз.
+_MARKET_LOW_FACTOR = 0.35
+_MARKET_HIGH_FACTOR = 2.5
+# Реальный рабочий смартфон на Авито не может стоить меньше 1000 ₽:
+# такие цены — «в тысячах», аренда за день, приманка или запчасть.
+MIN_REAL_PRICE = 1000
+
+
+def trim_price_outliers(prices: list[int]) -> list[int]:
+    """Устойчивая выборка цен: несколько проходов отсечения явных выбросов от медианы."""
+    kept = sorted(p for p in prices if p > 0)
+    for _ in range(4):
+        if len(kept) < 4:
+            break
+        median = _percentile(kept, 0.5)
+        trimmed = [p for p in kept if median * _MARKET_LOW_FACTOR <= p <= median * _MARKET_HIGH_FACTOR]
+        if not trimmed or len(trimmed) == len(kept):
+            break
+        kept = trimmed
+    return kept
 
 
 def _seller_trust(rating: float | None, reviews: int | None) -> tuple[float, str]:
@@ -135,15 +161,17 @@ def build_market(
     groups: dict[str, list[tuple[str, int]]] = {}
     configs: dict[str, PhoneConfig] = {}
     for listing, config, flags in prepared:
-        if config is None or listing.price <= 0 or not _is_clean_for_market(flags):
+        if config is None or listing.price < MIN_REAL_PRICE or not _is_clean_for_market(flags):
             continue
         groups.setdefault(config.key, []).append((listing.id, listing.price))
         configs[config.key] = config
 
     market: dict[str, MarketStats] = {}
     for key, rows in groups.items():
-        if len(rows) >= min_samples:
-            market[key] = MarketStats(config=configs[key], prices=rows)
+        kept_prices = set(trim_price_outliers([price for _, price in rows]))
+        kept_rows = [(lid, price) for lid, price in rows if price in kept_prices]
+        if len(kept_rows) >= min_samples:
+            market[key] = MarketStats(config=configs[key], prices=kept_rows)
     return market
 
 
@@ -157,7 +185,8 @@ def analyze_listings(
     prepared: list[tuple[Listing, PhoneConfig | None, Flags]] = []
     for listing in listings:
         config = parse_phone(listing.title, listing.description)
-        flags = extract_flags(listing.title, listing.description)
+        extra = listing.extra if isinstance(listing.extra, dict) else {}
+        flags = extract_flags(listing.title, listing.description, str(extra.get("condition") or ""))
         prepared.append((listing, config, flags))
 
     market = build_market(prepared, settings.min_samples)
@@ -182,6 +211,12 @@ def _evaluate(
     if flags.is_fake:
         deal.skip_reason = "реплика/копия — не оригинал"
         return deal
+    if flags.is_locked:
+        deal.skip_reason = "заблокирован (iCloud/Apple ID/активация) — цена не рыночная"
+        return deal
+    if flags.is_rental:
+        deal.skip_reason = "аренда/прокат — в карточке цена за день, а не продажа"
+        return deal
     if flags.is_sold:
         deal.skip_reason = "объявление уже продано"
         return deal
@@ -190,6 +225,10 @@ def _evaluate(
         return deal
     if flags.price_bait:
         deal.skip_reason = "цена-приманка — цена в объявлении условная"
+        return deal
+    if listing.price < MIN_REAL_PRICE:
+        deal.flags.price_bait = True
+        deal.skip_reason = "цена ниже 1 000 ₽ — условная цена или приманка, не реальная продажа"
         return deal
     if flags.is_parts:
         deal.skip_reason = "дефект/на запчасти — нужна отдельная оценка ремонта"
@@ -208,6 +247,16 @@ def _evaluate(
     base = stats.median_excluding(listing.id if _is_clean_for_market(flags) else None)
     if base is None or base <= 0:
         deal.skip_reason = "не удалось оценить рынок"
+        return deal
+    # Цена в объявлении явно не рыночная (указана «в тысячах», ошибка, приманка):
+    # такие лоты не показываем как выгодные — иначе в топ попадают «iPhone за 50 ₽».
+    if listing.price < base * 0.2:
+        deal.flags.price_bait = True
+        deal.market_base = round(base, 2)
+        deal.skip_reason = (
+            f"цена {listing.price:,} ₽ ниже рынка в {base / max(listing.price, 1):.0f} раз — "
+            "похоже на приманку или ошибку в цене"
+        )
         return deal
 
     # --- Поправка рынка под состояние ----------------------------------------

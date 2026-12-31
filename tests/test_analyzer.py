@@ -237,6 +237,87 @@ class NormalizeTests(unittest.TestCase):
         ):
             self.assertFalse(extract_flags("iPhone 13 128GB", description).price_bait, description)
 
+    def test_locked_and_rental_flags(self) -> None:
+        locked_cases = [
+            ("iPhone 14 128GB", "Телефон заблокирован на iCloud."),
+            ("iPhone 13 128GB", "На айклауде, продаю как есть."),
+            ("iPhone 15 128GB", "Забыл пароль от Apple ID."),
+            ("iPhone 12 128GB", "Заблокировали мошенники 3 месяца назад."),
+            ("iPhone 16 128GB", "При активации ошибка, не могу выйти из аккаунта эпл айди."),
+            ("iPhone X 64GB", "Требует ввода Apple ID."),
+        ]
+        for title, description in locked_cases:
+            self.assertTrue(extract_flags(title, description).is_locked, description)
+        unlocked_cases = [
+            ("iPhone 13 128GB", "Телефон не заблокирован, iCloud отвязан, всё работает."),
+            ("iPhone 14 128GB", "Без блокировки, не на icloud, чистый."),
+            ("iPhone 13 128GB", "Разблокирован, полный комплект."),
+            ("Xiaomi 14 16/512 ГБ", "Загрузчик заблокирован, прошивка стоковая."),
+        ]
+        for title, description in unlocked_cases:
+            self.assertFalse(extract_flags(title, description).is_locked, description)
+
+        for description in (
+            "Samsung Galaxy A32 в аренду с возможностью выкупа.",
+            "Аренда телефона на день.",
+            "Прокат смартфонов, напрокат.",
+        ):
+            self.assertTrue(extract_flags("Samsung Galaxy A32 6/128 ГБ", description).is_rental, description)
+        self.assertFalse(extract_flags("iPhone 13 128GB", "Продаю, возможен выкуп за 45 000 ₽.").is_rental)
+
+    def test_condition_and_extra_defect_flags(self) -> None:
+        # Состояние «Требуется ремонт» из карточки Авито — дефектный лот.
+        self.assertTrue(extract_flags("iPhone 13 128GB", "", "Требуется ремонт").is_parts)
+        self.assertFalse(extract_flags("iPhone 13 128GB", "", "Отличное").is_parts)
+
+        parts_cases = [
+            "Требуется ремонт, не включается.",
+            "Телефон не рабочий.",
+            "Перестал заряжаться после обновления.",
+            "Разбит экран, сломан корпус.",
+            "Отвал процессора, нужен ребол.",
+            "Плата под замену.",
+            "Не видит сим, нет сети.",
+            "Битые пиксели и полосы на экране.",
+            "Только корпус, без экрана и платы.",
+            "Продам на запчасти от iPhone 13.",
+            "Нужно поменять гнездо зарядки.",
+            "Повреждена материнская плата.",
+        ]
+        for description in parts_cases:
+            self.assertTrue(extract_flags("iPhone 13 128GB", description).is_parts, description)
+        for description in (
+            "Экран не разбит, трещин нет, всё работает.",
+            "Всё работает, не ремонтировался, без трещин.",
+            "Телефон не вскрывался, не был в ремонте.",
+            "В комплект включает в себя чехол и кабель.",
+        ):
+            self.assertFalse(extract_flags("iPhone 13 128GB", description).is_parts, description)
+
+        self.assertTrue(extract_flags("iPhone 13 128GB", "Экран не разбит, но не работает динамик.").is_parts)
+
+    def test_new_bait_fake_and_accessory(self) -> None:
+        for description in (
+            "Цена носит рекламный характер.",
+            "Цена указана только в рассрочку.",
+            "Цена за месяц, звоните.",
+            "Цена для охвата аудитории.",
+        ):
+            self.assertTrue(extract_flags("iPhone 13 128GB", description).price_bait, description)
+        self.assertFalse(extract_flags("iPhone 13 128GB", "Цена не несет рекламный характер, всё честно.").price_bait)
+        self.assertTrue(extract_flags("iPhone 14 Pro 256 ГБ", "Продам айфон 14про в корпусе 17про.").is_fake)
+        self.assertFalse(extract_flags("iPhone 14 Pro 256 ГБ", "Корпус в идеальном состоянии.").is_fake)
+
+        for title in (
+            "Дисплей для iPhone 13 128GB",
+            "Защитное стекло для iPhone 14",
+            "Аккумулятор для iPhone 11",
+            "Задняя крышка iPhone 12",
+            "Набор отверток для iPhone",
+            "Гидрогелевая пленка на iPhone 13",
+        ):
+            self.assertTrue(extract_flags(title).is_accessory, title)
+
 
 class AnalyzerTests(unittest.TestCase):
     @classmethod

@@ -2087,12 +2087,21 @@
       if (catalog.brand && model.brand !== catalog.brand) return false;
       if (catalog.favoritesOnly && !favorites.has(modelFavKey(model.label))) return false;
       const price = Number(model.median_price || 0);
+      const priceFilter = (min !== null && Number.isFinite(min)) || (max !== null && Number.isFinite(max));
+      if (priceFilter && model.low_confidence) return false;
       if (min !== null && Number.isFinite(min) && price < min) return false;
       if (max !== null && Number.isFinite(max) && price > max) return false;
       const text = model.label.toLowerCase().replace(/ё/g, "е");
       return tokens.every((token) => text.includes(token));
     });
-    const byPrice = (a, b) => Number(a.median_price || 0) - Number(b.median_price || 0);
+    const priceKey = (model) => (model.low_confidence ? null : Number(model.median_price || 0));
+    const byPrice = (a, b) => {
+      const pa = priceKey(a), pb = priceKey(b);
+      if (pa === null && pb === null) return 0;
+      if (pa === null) return 1;
+      if (pb === null) return -1;
+      return pa - pb;
+    };
     if (catalog.sort === "price_asc") list.sort(byPrice);
     else if (catalog.sort === "price_desc") list.sort((a, b) => byPrice(b, a));
     else if (catalog.sort === "count") list.sort((a, b) => Number(b.count || 0) - Number(a.count || 0));
@@ -2159,7 +2168,7 @@
       ${thumb}
       <div class="cat-brand">${escapeHtml(model.brand)} · ${storage}</div>
       <h3>${name}</h3>
-      <div class="cat-price"><b>${money(model.median_price)}</b>${cheapest}</div>
+      <div class="cat-price">${model.low_confidence ? '<b class="cat-price-na">мало данных</b><span>цена по запросу</span>' : `<b>${money(model.median_price)}</b>${cheapest}`}</div>
       <div class="cat-meta">${count} · ${cities}</div>
       <div class="cat-actions">
         <button type="button" class="cat-search" data-cat-search="${label}">Найти лоты</button>
