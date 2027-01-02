@@ -139,6 +139,7 @@ class ServerHelperTests(unittest.TestCase):
             price=40000,
             url="https://www.avito.ru/moskva/telefony/iphone_13_128gb_123",
             city="Москва",
+            extra={"condition": "Отличное"},
         )
         deal = server.analyze_listings([listing], server.Settings())[0]
         deal.tier = "HOT"
@@ -151,6 +152,7 @@ class ServerHelperTests(unittest.TestCase):
         self.assertIn("iPhone 13", text)
         self.assertIn("Москва", text)
         self.assertIn("Цена: 40 000 ₽", text)
+        self.assertIn("Состояние: отличное", text)
         self.assertIn("на сайте", text)
         # Тизер: без рынка, дохода, ROI и прямой ссылки на Авито — всё это на сайте.
         self.assertNotIn("60 000", text)
@@ -171,7 +173,7 @@ class ServerHelperTests(unittest.TestCase):
             price=40000,
             url="https://www.avito.ru/moskva/telefony/iphone_13_128gb_456",
             city="Москва",
-            extra={"photo": "https://40.img.avito.st/image/1/1.example_photo"},
+            extra={"photo": "https://40.img.avito.st/image/1/1.example_photo", "condition": "Отличное"},
         )
         deal = server.analyze_listings([listing], server.Settings())[0]
         deal.tier = "HOT"
@@ -232,7 +234,7 @@ class ServerHelperTests(unittest.TestCase):
             price=45000,
             url="https://www.avito.ru/moskva/telefony/iphone_14_128gb_789",
             city="Москва",
-            extra={"photo": "https://40.img.avito.st/image/1/1.broken"},
+            extra={"photo": "https://40.img.avito.st/image/1/1.broken", "condition": "Хорошее"},
         )
         deal = server.analyze_listings([listing], server.Settings())[0]
         deal.tier = "HOT"
@@ -264,6 +266,44 @@ class ServerHelperTests(unittest.TestCase):
         self.assertIn("utm_source=telegram", url)
         self.assertEqual(button_text, "Смотреть на FlipScope")
         self.assertEqual(result.get("failed"), [])
+
+    def test_condition_rank_and_resale_score(self) -> None:
+        def make(condition: str = "", title: str = "iPhone 13 128GB", description: str = ""):
+            listing = Listing(
+                id="cond1",
+                title=title,
+                price=40000,
+                description=description,
+                city="Москва",
+                extra={"condition": condition} if condition else {},
+            )
+            deal = server.analyze_listings([listing], server.Settings())[0]
+            deal.profit = 5000
+            return deal
+
+        self.assertEqual(server._condition_rank(make("Отличное")), 4)
+        self.assertEqual(server._condition_rank(make("Хорошее")), 3)
+        self.assertEqual(server._condition_rank(make("Б/у")), 3)
+        self.assertEqual(server._condition_rank(make("Б/у", title="iPhone 13 128GB, как новый")), 4)
+        self.assertEqual(server._condition_rank(make("Б/у", description="Состояние отличное, без сколов")), 4)
+        self.assertEqual(server._condition_rank(make("Удовлетворительное")), 2)
+        self.assertEqual(server._condition_rank(make("Требуется ремонт")), 1)
+        self.assertEqual(server._condition_rank(make("На запчасти")), 1)
+        self.assertEqual(server._condition_rank(make("Новое")), 0)
+        sealed = make("Отличное")
+        sealed.flags.is_new_sealed = True
+        self.assertEqual(server._condition_rank(sealed), 0)
+        self.assertFalse(server._quality_deal(sealed))
+        self.assertTrue(server._quality_deal(make("Отличное")))
+        self.assertTrue(server._quality_deal(make("Б/у")))
+        self.assertFalse(server._quality_deal(make("Требуется ремонт")))
+        # Бонус к доходу: отличное состояние чуть выше хорошего, а удовлетворительное — ниже.
+        self.assertAlmostEqual(server._resale_score(make("Отличное")), 9000.0)
+        self.assertAlmostEqual(server._resale_score(make("Хорошее")), 7000.0)
+        self.assertAlmostEqual(server._resale_score(make("Удовлетворительное")), 5000.0)
+        # Удовлетворительный лот остаётся годным для сайта, но в уведомления (ранг >= 3) не идёт.
+        self.assertTrue(server._quality_deal(make("Удовлетворительное")))
+        self.assertLess(server._condition_rank(make("Удовлетворительное")), 3)
 
     def test_image_kind(self) -> None:
         self.assertEqual(server._image_kind(b"\xff\xd8\xff\xe0rest"), ("photo.jpg", "image/jpeg"))

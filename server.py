@@ -1198,8 +1198,48 @@ def _deal_payload(deal) -> dict:
     return data
 
 
+def _condition_text(deal) -> str:
+    extra = deal.listing.extra if isinstance(deal.listing.extra, dict) else {}
+    return str(extra.get("condition") or "").strip().lower().replace("ё", "е")
+
+
+def _condition_rank(deal) -> int:
+    """Состояние для перепродажи: 4 — отличное/как новое, 3 — хорошее или б/у,
+    2 — удовлетворительное/неизвестное, 1 — ремонт/запчасти/плохое, 0 — новый запечатанный."""
+    cond = _condition_text(deal)
+    if deal.flags.is_new_sealed or cond.startswith("нов") or "запечатан" in cond:
+        return 0
+    if any(word in cond for word in ("запчаст", "ремонт", "плох", "не работает", "битый", "разбит")):
+        return 1
+    text = " ".join(
+        [cond, str(deal.listing.title or ""), str(deal.listing.description or "")]
+    ).lower().replace("ё", "е")
+    excellent_hint = any(word in text for word in ("отличн", "как нов", "идеальн", "состояние нов"))
+    if "отличн" in cond:
+        return 4
+    if "удовлетвор" in cond:
+        return 2
+    if any(word in cond for word in ("хорош", "б/у", "бу", "б у")):
+        return 4 if excellent_hint else 3
+    if excellent_hint:
+        return 4
+    return 2
+
+
+# Небольшая надбавка к доходу при отборе: «Отличное» и «Хорошее/Б/у» идут раньше
+# удовлетворительных лотов, даже если у последних доход чуть выше.
+_CONDITION_BONUS = {4: 4000.0, 3: 2000.0, 2: 0.0, 1: -4000.0, 0: -20000.0}
+
+
+def _resale_score(deal) -> float:
+    """Оценка лота для подборки: доход + бонус за хорошее б/у состояние."""
+    bonus = _CONDITION_BONUS.get(_condition_rank(deal), 0.0)
+    return float(deal.profit or 0) + bonus
+
+
 def _quality_deal(deal) -> bool:
-    """Годный для сравнения/топа лот: распознанная модель, не аксессуар, не запчасть, не реплика, не «под ремонт»."""
+    """Годный для подбора лот: распознанная модель, не аксессуар, не реплика,
+    не новый запечатанный и не «под ремонт/запчасти»."""
     if deal.config is None:
         return False
     if (
@@ -1211,13 +1251,10 @@ def _quality_deal(deal) -> bool:
         or deal.flags.exchange_only
         or deal.flags.is_sold
         or deal.flags.price_bait
+        or deal.flags.is_new_sealed
     ):
         return False
-    extra = deal.listing.extra if isinstance(deal.listing.extra, dict) else {}
-    condition = str(extra.get("condition") or "").lower().replace("ё", "е")
-    if any(word in condition for word in ("на запчаст", "не работает", "после ремонта", "плохое")):
-        return False
-    if "требует" in condition and "ремонт" in condition:
+    if _condition_rank(deal) <= 1:
         return False
     return int(deal.listing.price or 0) >= 3000
 
@@ -1672,6 +1709,9 @@ def _watch_matches(deal, tokens: list[str], max_price: float, city_norm: str) ->
         or flags.is_fake
     ):
         return False
+    # В уведомлениях — только б/у в хорошем или отличном состоянии (без новых запечатанных).
+    if _condition_rank(deal) < 3:
+        return False
     price = float(deal.listing.price or 0)
     if price <= 0:
         return False
@@ -1910,6 +1950,7 @@ def _format_alert(deal, kind: str) -> str:
     discount = (1 - listing.price / market) * 100 if market else 0
     header = "🔥 НЕ УПУСТИТЕ — новый лот ниже рынка" if kind == "HOT" else "⚠️ НОВЫЙ ЛОТ — проверь вручную"
     price_before, _price_drop = _price_drop_info(listing)
+    condition = _condition_text(deal)
     lines = [
         header,
         "",
@@ -1918,6 +1959,8 @@ def _format_alert(deal, kind: str) -> str:
         f"Рынок: {_fmt_money(market)}" + (f" (−{discount:.0f}%)" if discount > 0 else ""),
         f"Доход после расходов: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))} · ROI {(deal.roi or 0) * 100:.1f}%".replace(".", ","),
     ]
+    if condition:
+        lines.append(f"Состояние: {condition[:40]}")
     if deal.reasons:
         lines.append("")
         lines.append("Плюсы: " + "; ".join(deal.reasons[:4]))
@@ -2037,10 +2080,16 @@ def _emit_alerts_from_deals(deals: list, candidate_ids: set[str], now: str, limi
     """Алерты по новым лотам и упавшим ценам: запись в alerts.json + отправка в Telegram-канал."""
     if not candidate_ids or not ALERT_TIERS or os.environ.get("FLIPSCOPE_INGEST_ALERTS", "1") == "0":
         return []
-    candidates = [d for d in deals if str(d.listing.id) in candidate_ids and d.tier in ALERT_TIERS]
+    candidates = [
+        d
+        for d in deals
+        if str(d.listing.id) in candidate_ids
+        and d.tier in ALERT_TIERS
+        and _condition_rank(d) >= 3
+    ]
     if not candidates:
         return []
-    candidates.sort(key=lambda d: (-(float(d.profit or 0)), -float(d.score or 0)))
+    candidates.sort(key=lambda d: (-_resale_score(d), -float(d.score or 0)))
     alert_state = _load_json_file(ALERT_STATE_FILE, {})
     if not isinstance(alert_state, dict):
         alert_state = {}
@@ -2136,6 +2185,9 @@ def _format_hot_post(deal) -> str:
     lines = ["🔥 Горячий лот FlipScope", "", name]
     if listing.city:
         lines.append(f"📍 {listing.city}")
+    condition = _condition_text(deal)
+    if condition:
+        lines.append(f"♻️ Состояние: {condition[:32]}")
     lines += [
         f"💸 Цена: {_fmt_money(listing.price)}",
         "",
@@ -2287,6 +2339,9 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
                 continue
             if deal.profit is None or float(deal.profit) <= 0:
                 continue
+            # В канал — только б/у в хорошем или отличном состоянии, без новых запечатанных.
+            if _condition_rank(deal) < 3:
+                continue
             if not _safe_avito_url(deal.listing.url):
                 continue
             # В канал берём только лоты с фото — каждый пост должен быть с картинкой.
@@ -2301,7 +2356,7 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
         picked.sort(
             key=lambda d: (
                 -_city_priority(d.listing.city),
-                -float(d.profit or 0),
+                -_resale_score(d),
                 -float(d.score or 0),
             )
         )
@@ -3148,7 +3203,7 @@ class AppHandler(BaseHTTPRequestHandler):
             candidates.append(deal)
         tier_rank = {"HOT": 0, "CHECK": 1, "WATCH": 2, "RISK": 3}
         candidates.sort(
-            key=lambda d: (tier_rank.get(d.tier, 4), -float(d.profit or 0), -float(d.score or 0))
+            key=lambda d: (tier_rank.get(d.tier, 4), -_resale_score(d), -float(d.score or 0))
         )
         items = [_short_deal(d) for d in candidates[:limit]]
         self._send_json(
