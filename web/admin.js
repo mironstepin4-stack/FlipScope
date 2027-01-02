@@ -80,9 +80,9 @@
     const digestEnabled = $("#set-tg-digest-enabled");
     if (digestEnabled) digestEnabled.checked = settings.tg_digest_enabled !== false;
     const digestMinutes = $("#set-tg-digest-minutes");
-    if (digestMinutes) digestMinutes.value = settings.tg_digest_minutes || 180;
+    if (digestMinutes) digestMinutes.value = settings.tg_digest_minutes || 120;
     const digestLimit = $("#set-tg-digest-limit");
-    if (digestLimit) digestLimit.value = settings.tg_digest_limit || 5;
+    if (digestLimit) digestLimit.value = settings.tg_digest_limit || 3;
   }
 
   function renderDigest(digest) {
@@ -91,12 +91,12 @@
     const d = digest || {};
     const lines = [];
     lines.push(d.enabled === false
-      ? "Автоподборка: <b>выключена</b>."
-      : `Автоподборка: <b>включена</b>, раз в ${Number(d.minutes || 180)} мин, до ${Number(d.limit || 5)} лотов.`);
+      ? "Автопостинг: <b>выключен</b>."
+      : `Автопостинг: <b>включён</b>, раз в ${Number(d.minutes || 120)} мин, по ${Number(d.limit || 3)} лота отдельными постами с фото.`);
     if (d.last_sent_at) {
-      lines.push(`Последняя подборка: <b>${escapeHtml(formatDate(d.last_sent_at))}</b> (${Number(d.last_count || 0)} шт.)`);
+      lines.push(`Последняя публикация: <b>${escapeHtml(formatDate(d.last_sent_at))}</b> (${Number(d.last_count || 0)} шт.)`);
     } else {
-      lines.push("Подборка ещё не отправлялась.");
+      lines.push("Публикаций ещё не было.");
     }
     box.innerHTML = lines.join("<br>");
   }
@@ -210,9 +210,9 @@
       const data = await api("/api/admin/telegram/digest", { method: "POST", body: {} });
       if (Number(data.sent || 0) > 0) {
         const titles = Array.isArray(data.titles) ? data.titles.slice(0, 3).join(", ") : "";
-        const text = `Подборка из ${data.sent} лотов отправлена в канал${titles ? ": " + titles : ""}.`;
+        const text = `Опубликовано постов: ${data.sent}${titles ? " — " + titles : ""}.`;
         if (status) status.textContent = text;
-        toast("Подборка отправлена в Telegram-канал");
+        toast("Горячие лоты опубликованы в Telegram-канале");
       } else {
         const text = data.message || "Новых горячих лотов нет — все уже отправлены.";
         if (status) status.textContent = text;
@@ -223,10 +223,10 @@
         if (overview && overview.digest) renderDigest(overview.digest);
       } catch { /* не критично */ }
     } catch (error) {
-      if (status) status.textContent = error.message || "Не удалось отправить подборку";
-      toast(error.message || "Не удалось отправить подборку");
+      if (status) status.textContent = error.message || "Не удалось опубликовать лоты";
+      toast(error.message || "Не удалось опубликовать лоты");
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = "Отправить подборку горячих лотов сейчас"; }
+      if (btn) { btn.disabled = false; btn.textContent = "Опубликовать горячие лоты сейчас"; }
     }
   }
 

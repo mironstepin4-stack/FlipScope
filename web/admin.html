@@ -184,18 +184,18 @@
             </label>
             <div class="row2" style="margin-top:10px;">
               <label class="field">Интервал, минут <small>15–1440</small>
-                <input id="set-tg-digest-minutes" type="number" min="15" max="1440" step="1" value="180" />
+                <input id="set-tg-digest-minutes" type="number" min="15" max="1440" step="1" value="120" />
               </label>
-              <label class="field">Лотов в подборке <small>1–10</small>
-                <input id="set-tg-digest-limit" type="number" min="1" max="10" step="1" value="5" />
+              <label class="field">Лотов за раз <small>1–10</small>
+                <input id="set-tg-digest-limit" type="number" min="1" max="10" step="1" value="3" />
               </label>
             </div>
-            <p class="hint" style="margin-top:8px;">Бот сам раз в указанный интервал проверяет базу и публикует подборку новых HOT-лотов с доходом и ссылкой на Авито. Уже отправленные лоты повторно не присылаются, пока цена не снизится.</p>
+            <p class="hint" style="margin-top:8px;">Бот сам раз в указанный интервал публикует новые HOT-лоты: каждый лот — отдельным постом с фото, моделью, городом и ценой. Доход, рынок, риски и ссылка на Авито остаются на сайте — пост ведёт на FlipScope. Сначала берутся лоты из Москвы и крупных городов. Уже отправленные лоты повторно не присылаются, пока цена не снизится.</p>
             <div class="row2" style="margin-top:13px;">
               <button type="submit" class="btn btn-lime">Сохранить</button>
               <button type="button" class="btn" id="tg-test-btn">Проверить отправку</button>
             </div>
-            <button type="button" class="btn" id="tg-digest-btn" style="width:100%; margin-top:8px;">Отправить подборку горячих лотов сейчас</button>
+            <button type="button" class="btn" id="tg-digest-btn" style="width:100%; margin-top:8px;">Опубликовать горячие лоты сейчас</button>
             <div class="tg-status" id="tg-status"></div>
             <div class="muted" id="tg-digest-status" style="margin-top:6px;"></div>
           </form>

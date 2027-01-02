@@ -123,7 +123,16 @@ class ServerHelperTests(unittest.TestCase):
         self.assertTrue(server._as_bool(None, True))
         self.assertFalse(server._as_bool("", False))
 
-    def test_format_hot_digest(self) -> None:
+    def test_city_priority(self) -> None:
+        self.assertEqual(server._city_priority("Москва"), 3)
+        self.assertEqual(server._city_priority("  мск "), 3)
+        self.assertEqual(server._city_priority("Санкт-Петербург"), 2)
+        self.assertEqual(server._city_priority("СПб"), 2)
+        self.assertEqual(server._city_priority("Химки"), 2)
+        self.assertEqual(server._city_priority("Урюпинск"), 1)
+        self.assertEqual(server._city_priority(""), 0)
+
+    def test_format_hot_post_teaser(self) -> None:
         listing = Listing(
             id="hot1",
             title="iPhone 13 128GB",
@@ -137,18 +146,23 @@ class ServerHelperTests(unittest.TestCase):
         deal.adjusted_market = 60000
         deal.profit = 8000
         deal.roi = 0.2
-        text = server._format_hot_digest([deal], "2027-01-02T10:00:00+00:00")
-        self.assertIn("Горячие лоты FlipScope", text)
-        self.assertIn("02.01 в 13:00 МСК", text)
-        self.assertIn("Цена: 40 000 ₽", text)
-        self.assertIn("рынок 60 000 ₽", text)
-        self.assertIn("Доход: +8 000 ₽", text)
-        self.assertIn("ROI 20,0%", text)
+        text = server._format_hot_post(deal)
+        self.assertIn("Горячий лот FlipScope", text)
+        self.assertIn("iPhone 13", text)
         self.assertIn("Москва", text)
-        self.assertIn("https://www.avito.ru/moskva/telefony/iphone_13_128gb_123", text)
-        self.assertIn(server.PUBLIC_BASE_URL, text)
+        self.assertIn("Цена: 40 000 ₽", text)
+        self.assertIn("на сайте", text)
+        # Тизер: без рынка, дохода, ROI и прямой ссылки на Авито — всё это на сайте.
+        self.assertNotIn("60 000", text)
+        self.assertNotIn("Доход", text)
+        self.assertNotIn("ROI", text)
+        self.assertNotIn("avito.ru", text)
+        self.assertLessEqual(len(text), 1024)
+        link = server._telegram_site_link()
+        self.assertTrue(link.startswith(server.PUBLIC_BASE_URL))
+        self.assertIn("utm_source=telegram", link)
 
-    def test_maybe_send_hot_digest_dedup(self) -> None:
+    def test_maybe_send_hot_digest_photo_and_dedup(self) -> None:
         from unittest import mock
 
         listing = Listing(
@@ -157,6 +171,7 @@ class ServerHelperTests(unittest.TestCase):
             price=40000,
             url="https://www.avito.ru/moskva/telefony/iphone_13_128gb_456",
             city="Москва",
+            extra={"photo": "https://40.img.avito.st/image/1/1.example_photo"},
         )
         deal = server.analyze_listings([listing], server.Settings())[0]
         deal.tier = "HOT"
@@ -165,17 +180,23 @@ class ServerHelperTests(unittest.TestCase):
         deal.profit = 8000
         deal.roi = 0.2
         settings = dict(server.DEFAULT_SETTINGS)
-        settings.update({"tg_digest_enabled": True, "tg_digest_minutes": 180, "tg_digest_limit": 5})
-        sent: list[str] = []
+        settings.update({"tg_digest_enabled": True, "tg_digest_minutes": 120, "tg_digest_limit": 3})
+        photos: list[tuple] = []
+        texts: list[str] = []
 
-        def fake_send(text, url="", chat_id=None, disable_preview=False):
-            sent.append(text)
+        def fake_photo(photo, caption, button_text, button_url):
+            photos.append((photo, caption, button_text, button_url))
+            return True, "ok"
+
+        def fake_send(text, url="", chat_id=None, disable_preview=False, button_text=""):
+            texts.append(text)
             return True, "ok"
 
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.object(server, "TG_DIGEST_STATE_FILE", Path(tmp) / "digest.json"), \
                 mock.patch.object(server, "_load_settings", lambda: dict(settings)), \
                 mock.patch.object(server, "_telegram_config", lambda: ("token", "@flipscope")), \
+                mock.patch.object(server, "_telegram_send_photo", fake_photo), \
                 mock.patch.object(server, "_send_telegram", fake_send), \
                 mock.patch.object(server, "_live_deals", lambda: [deal]):
                 first = server._maybe_send_hot_digest(force=True)
@@ -186,12 +207,60 @@ class ServerHelperTests(unittest.TestCase):
         self.assertEqual(first["sent"], 1)
         self.assertEqual(second["sent"], 0)
         self.assertEqual(third["sent"], 1)
-        self.assertEqual(len(sent), 2)
-        self.assertIn("Горячие лоты FlipScope", sent[0])
+        self.assertEqual(len(photos), 2)
+        self.assertEqual(len(texts), 0)
+        photo_url, caption, button_text, button_url = photos[0]
+        self.assertEqual(photo_url, "https://40.img.avito.st/image/1/1.example_photo")
+        self.assertIn("Горячий лот FlipScope", caption)
+        self.assertNotIn("avito.ru", caption)
+        self.assertEqual(button_text, "Смотреть на FlipScope")
+        self.assertIn("utm_source=telegram", button_url)
         self.assertEqual(status["last_count"], 1)
         self.assertTrue(status["last_sent_at"])
         self.assertTrue(status["enabled"])
-        self.assertEqual(status["minutes"], 180)
+        self.assertEqual(status["minutes"], 120)
+        self.assertEqual(status["limit"], 3)
+
+    def test_maybe_send_hot_digest_photo_fallback(self) -> None:
+        from unittest import mock
+
+        listing = Listing(
+            id="hot3",
+            title="iPhone 14 128GB",
+            price=45000,
+            url="https://www.avito.ru/moskva/telefony/iphone_14_128gb_789",
+            city="Москва",
+            extra={"photo": "https://40.img.avito.st/image/1/1.broken"},
+        )
+        deal = server.analyze_listings([listing], server.Settings())[0]
+        deal.tier = "HOT"
+        deal.market_base = 65000
+        deal.adjusted_market = 65000
+        deal.profit = 9000
+        deal.roi = 0.2
+        settings = dict(server.DEFAULT_SETTINGS)
+        settings.update({"tg_digest_enabled": True, "tg_digest_minutes": 120, "tg_digest_limit": 3})
+        texts: list[tuple] = []
+
+        def fake_send(text, url="", chat_id=None, disable_preview=False, button_text=""):
+            texts.append((text, url, button_text))
+            return True, "ok"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(server, "TG_DIGEST_STATE_FILE", Path(tmp) / "digest.json"), \
+                mock.patch.object(server, "_load_settings", lambda: dict(settings)), \
+                mock.patch.object(server, "_telegram_config", lambda: ("token", "@flipscope")), \
+                mock.patch.object(server, "_telegram_send_photo", lambda *a, **k: (False, "wrong file identifier")), \
+                mock.patch.object(server, "_send_telegram", fake_send), \
+                mock.patch.object(server, "_live_deals", lambda: [deal]):
+                result = server._maybe_send_hot_digest(force=True)
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(len(texts), 1)
+        text, url, button_text = texts[0]
+        self.assertIn("Горячий лот FlipScope", text)
+        self.assertIn("utm_source=telegram", url)
+        self.assertEqual(button_text, "Смотреть на FlipScope")
+        self.assertEqual(result.get("failed"), [])
 
 
 if __name__ == "__main__":

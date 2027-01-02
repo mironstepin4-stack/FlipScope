@@ -732,10 +732,26 @@ DEFAULT_SETTINGS = {
     "price_90": 399,
     "telegram_bot_token": os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
     "telegram_channel": os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
-    # Автоподборка горячих лотов в Telegram-канал.
+    # Автоподборка горячих лотов в Telegram-канал: каждый лот — отдельный пост с фото.
     "tg_digest_enabled": True,
-    "tg_digest_minutes": 180,
-    "tg_digest_limit": 5,
+    "tg_digest_minutes": 120,
+    "tg_digest_limit": 3,
+}
+
+# Крупные города: их лоты уходят в канал раньше остальных (Москва — всегда первая).
+TG_DIGEST_BIG_CITIES = {
+    "москва", "санкт-петербург", "новосибирск", "екатеринбург", "казань", "нижний новгород",
+    "челябинск", "самара", "омск", "ростов-на-дону", "уфа", "красноярск", "воронеж", "пермь",
+    "волгоград", "краснодар", "саратов", "тюмень", "тольятти", "ижевск", "барнаул", "ульяновск",
+    "иркутск", "хабаровск", "ярославль", "владивосток", "махачкала", "томск", "оренбург",
+    "кемерово", "новокузнецк", "рязань", "астрахань", "пенза", "липецк", "киров", "чебоксары",
+    "калининград", "тула", "курск", "сочи", "ставрополь", "тверь", "брянск", "иваново", "белгород",
+    "сургут", "владимир", "нижний тагил", "архангельск", "калуга", "смоленск", "волжский", "курган",
+    "орел", "череповец", "вологда", "саранск", "тамбов", "якутск", "грозный", "стерлитамак",
+    "кострома", "петрозаводск", "нижневартовск", "новороссийск", "йошкар-ола", "абакан",
+    "магнитогорск",
+    # Ближнее Подмосковье — фактически рынок Москвы.
+    "химки", "мытищи", "балашиха", "подольск", "королев", "люберцы", "красногорск", "одинцово",
 }
 
 
@@ -1792,13 +1808,13 @@ def _load_settings() -> dict:
     settings["telegram_channel"] = ("@" + channel) if channel and not channel.startswith("@") and not channel.lstrip("-").isdigit() else channel
     settings["tg_digest_enabled"] = _as_bool(settings.get("tg_digest_enabled"), True)
     try:
-        settings["tg_digest_minutes"] = max(15, min(1440, int(settings.get("tg_digest_minutes") or 180)))
+        settings["tg_digest_minutes"] = max(15, min(1440, int(settings.get("tg_digest_minutes") or 120)))
     except (TypeError, ValueError):
-        settings["tg_digest_minutes"] = 180
+        settings["tg_digest_minutes"] = 120
     try:
-        settings["tg_digest_limit"] = max(1, min(10, int(settings.get("tg_digest_limit") or 5)))
+        settings["tg_digest_limit"] = max(1, min(10, int(settings.get("tg_digest_limit") or 3)))
     except (TypeError, ValueError):
-        settings["tg_digest_limit"] = 5
+        settings["tg_digest_limit"] = 3
     return settings
 
 
@@ -1925,7 +1941,13 @@ def _telegram_call(token: str, method: str, payload: dict, timeout: float = 10.0
         return json.loads(response.read().decode("utf-8"))
 
 
-def _send_telegram(text: str, url: str = "", chat_id: str | int | None = None, disable_preview: bool = False) -> tuple[bool, str]:
+def _send_telegram(
+    text: str,
+    url: str = "",
+    chat_id: str | int | None = None,
+    disable_preview: bool = False,
+    button_text: str = "Открыть на Авито",
+) -> tuple[bool, str]:
     token, channel = _telegram_config()
     target = chat_id if chat_id not in (None, "") else channel
     if not token or not target:
@@ -1937,7 +1959,7 @@ def _send_telegram(text: str, url: str = "", chat_id: str | int | None = None, d
     }
     if url:
         payload["reply_markup"] = {
-            "inline_keyboard": [[{"text": "Открыть на Авито", "url": url}]]
+            "inline_keyboard": [[{"text": button_text or "Открыть на Авито", "url": url}]]
         }
     try:
         data = _telegram_call(token, "sendMessage", payload, timeout=6)
@@ -2081,53 +2103,73 @@ def _tg_digest_status() -> dict:
         state = {}
     return {
         "enabled": bool(settings.get("tg_digest_enabled", True)),
-        "minutes": int(settings.get("tg_digest_minutes") or 180),
-        "limit": int(settings.get("tg_digest_limit") or 5),
+        "minutes": int(settings.get("tg_digest_minutes") or 120),
+        "limit": int(settings.get("tg_digest_limit") or 3),
         "last_sent_at": str(state.get("last_sent_at") or ""),
         "last_check_at": str(state.get("last_check_at") or ""),
         "last_count": int(state.get("last_count") or 0),
     }
 
 
-def _format_hot_digest(deals: list, now_iso: str = "") -> str:
-    """Одна компактная подборка горячих лотов для Telegram-канала."""
+def _telegram_site_link() -> str:
+    base = (PUBLIC_BASE_URL or "https://flipscope-vaakuum.msk1.amvera.tech").rstrip("/")
+    return f"{base}/?utm_source=telegram&utm_medium=channel&utm_campaign=hot_lot"
+
+
+def _city_priority(city: object) -> int:
+    """Москва — 3, крупные города — 2, остальные — 1."""
+    norm = _norm_city(city)
+    if not norm:
+        return 0
+    if norm == "москва":
+        return 3
+    if norm in TG_DIGEST_BIG_CITIES:
+        return 2
+    return 1
+
+
+def _format_hot_post(deal) -> str:
+    """Тизер одного горячего лота для канала: с ценой и фото, но без дохода и ссылки на Авито."""
+    listing = deal.listing
+    name = deal.config.label if deal.config else listing.title
+    lines = ["🔥 Горячий лот FlipScope", "", name]
+    if listing.city:
+        lines.append(f"📍 {listing.city}")
+    lines += [
+        f"💸 Цена: {_fmt_money(listing.price)}",
+        "",
+        "Лот заметно дешевле рынка. Сколько на нём можно заработать, какие риски и стоит ли ехать — смотри на сайте.",
+        "",
+        "Все горячие лоты, фильтры по городу и модели и оценка дохода — на FlipScope. Оформи подписку и забирай лучшие предложения первым.",
+    ]
+    return "\n".join(lines)[:1020]
+
+
+def _telegram_send_photo(photo: str, caption: str, button_text: str, button_url: str) -> tuple[bool, str]:
+    """Пост с фото и кнопкой-ссылкой на сайт (sendPhoto)."""
+    token, channel = _telegram_config()
+    if not token or not channel:
+        return False, "not_configured"
+    payload: dict = {
+        "chat_id": channel,
+        "photo": photo,
+        "caption": caption[:1024],
+        "reply_markup": {"inline_keyboard": [[{"text": button_text, "url": button_url}]]},
+    }
     try:
-        ts = datetime.fromisoformat(now_iso) if now_iso else datetime.now(timezone.utc)
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
-        stamp = (ts + timedelta(hours=3)).strftime("%d.%m в %H:%M МСК")
-    except ValueError:
-        stamp = ""
-    lines = [f"🔥 Горячие лоты FlipScope — подборка{(' на ' + stamp) if stamp else ''}", ""]
-    for index, deal in enumerate(deals, 1):
-        listing = deal.listing
-        name = deal.config.label if deal.config else listing.title
-        market = deal.adjusted_market or deal.market_base or 0
-        discount = (1 - listing.price / market) * 100 if market else 0
-        price_line = f"Цена: {_fmt_money(listing.price)}"
-        if market:
-            price_line += f" · рынок {_fmt_money(market)}" + (f" (−{discount:.0f}%)" if discount > 0 else "")
-        profit_line = (
-            f"Доход: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))}"
-            f" · ROI {(deal.roi or 0) * 100:.1f}%"
-        ).replace(".", ",")
-        if listing.city:
-            profit_line += f" · {listing.city}"
-        lines.append(f"{index}) {name}")
-        lines.append(price_line)
-        lines.append(profit_line)
-        url = _safe_avito_url(getattr(listing, "url", ""))
-        if url:
-            lines.append(url)
-        lines.append("")
-    lines.append("Проверяй телефон и продавца лично. Это ориентир, а не гарантия прибыли.")
-    lines.append(f"Все лоты и фильтры: {PUBLIC_BASE_URL}")
-    return "\n".join(lines)[:3950]
+        data = _telegram_call(token, "sendPhoto", payload, timeout=12)
+        if data.get("ok"):
+            return True, "ok"
+        return False, str(data.get("description") or "telegram error")[:200]
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return False, str(exc)[:200]
 
 
 def _maybe_send_hot_digest(force: bool = False) -> dict:
-    """Автоподборка: раз в N минут отправляет в канал новые HOT-лоты, которые ещё не уходили.
+    """Автоподборка: раз в N минут публикует в канале новые HOT-лоты — каждый отдельным постом с фото.
 
+    Сначала уходят лоты из Москвы и крупных городов. В посте только модель, город, цена,
+    фото и кнопка на сайт (доход, рынок и ссылка на Авито — уже на сайте по подписке).
     Повторно тот же лот не шлём, пока его цена не снизилась. Если новых лотов нет —
     молчим, чтобы канал не засорять.
     """
@@ -2137,8 +2179,8 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
         return {"sent": 0, "status": "not_configured", "message": "Сначала сохрани токен бота и канал."}
     if not force and not settings.get("tg_digest_enabled", True):
         return {"sent": 0, "status": "disabled"}
-    interval = int(settings.get("tg_digest_minutes") or 180) * 60
-    limit = int(settings.get("tg_digest_limit") or 5)
+    interval = int(settings.get("tg_digest_minutes") or 120) * 60
+    limit = int(settings.get("tg_digest_limit") or 3)
     with _TG_DIGEST_LOCK:
         state = _load_json_file(TG_DIGEST_STATE_FILE, {})
         if not isinstance(state, dict):
@@ -2172,21 +2214,48 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
             if previous and float(previous.get("price") or 0) <= float(deal.listing.price or 0):
                 continue
             picked.append(deal)
-        picked.sort(key=lambda d: (-float(d.profit or 0), -float(d.score or 0)))
+        # Москва и крупные города — в приоритете, внутри группы — самые доходные лоты.
+        picked.sort(
+            key=lambda d: (
+                -_city_priority(d.listing.city),
+                -float(d.profit or 0),
+                -float(d.score or 0),
+            )
+        )
         picked = picked[:limit]
         if not picked:
             state.update({"last_check_ts": now_ts, "last_check_at": now_iso})
             _save_json_file(TG_DIGEST_STATE_FILE, state)
             return {"sent": 0, "status": "empty", "message": "Новых горячих лотов нет — все уже отправлены."}
-        message = _format_hot_digest(picked, now_iso)
-        ok, status = _send_telegram(message, "", disable_preview=True)
-        if not ok:
-            return {"sent": 0, "status": "error", "error": status, "message": f"Telegram не принял подборку: {status}"}
-        titles = []
+        link = _telegram_site_link()
+        titles: list[str] = []
+        errors: list[str] = []
         for deal in picked:
+            name = str(deal.config.label if deal.config else deal.listing.title)
+            photo = next(iter(_listing_photos(deal.listing.extra)), "")
+            caption = _format_hot_post(deal)
+            ok, status = (False, "no_photo")
+            if photo:
+                ok, status = _telegram_send_photo(photo, caption, "Смотреть на FlipScope", link)
+            if not ok:
+                # Если фото не приняли — публикуем тот же тизер текстом с кнопкой на сайт.
+                ok, status = _send_telegram(caption, link, disable_preview=True, button_text="Смотреть на FlipScope")
+            if not ok:
+                errors.append(f"{name}: {status}")
+                continue
             lid = str(deal.listing.id)
             sent_map[lid] = {"price": int(deal.listing.price or 0), "sent_at": now_iso}
-            titles.append(str(deal.config.label if deal.config else deal.listing.title))
+            titles.append(name)
+            if len(titles) < len(picked):
+                time.sleep(1.5)
+        if not titles:
+            first_error = errors[0] if errors else "telegram error"
+            return {
+                "sent": 0,
+                "status": "error",
+                "error": first_error,
+                "message": f"Telegram не принял лоты: {first_error}",
+            }
         if len(sent_map) > 3000:
             ordered = sorted(sent_map.items(), key=lambda kv: str((kv[1] or {}).get("sent_at") or ""))
             sent_map = dict(ordered[-3000:])
@@ -2196,12 +2265,13 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
                 "last_check_ts": time.time(),
                 "last_check_at": now_iso,
                 "last_sent_at": now_iso,
-                "last_count": len(picked),
+                "last_count": len(titles),
                 "last_titles": titles,
+                "last_errors": errors[:5],
             }
         )
         _save_json_file(TG_DIGEST_STATE_FILE, state)
-        return {"sent": len(picked), "status": "ok", "sent_at": now_iso, "titles": titles}
+        return {"sent": len(titles), "status": "ok", "sent_at": now_iso, "titles": titles, "failed": errors}
 
 
 def _telegram_digest_loop() -> None:
