@@ -2092,3 +2092,11 @@ dialog.lightbox {
 dialog.lightbox::backdrop { background: rgba(0, 0, 0, .72); }
 dialog.lightbox[open] { display: flex; }
 dialog.lightbox.hidden { display: none !important; }
+
+/* Переключатель «Только мой город» в поиске */
+.city-only-btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 11px; color: #8b8f9c; background: #090a0e; border: 1px solid rgba(255, 255, 255, .09); border-radius: 10px; font-family: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer; transition: color .25s, border-color .25s, background .25s, box-shadow .25s; }
+.city-only-btn .ic { width: 13px; height: 13px; color: var(--lime); }
+.city-only-btn:hover { color: #fff; border-color: rgba(196, 238, 105, .35); }
+.city-only-btn:focus-visible { outline: 0; border-color: rgba(196, 238, 105, .5); box-shadow: 0 0 0 3px rgba(196, 238, 105, .07); }
+.city-only-btn.active { color: var(--lime); background: rgba(196, 238, 105, .11); border-color: rgba(196, 238, 105, .5); }
+@media (max-width: 640px) { .city-only-btn { height: 36px; font-size: 11.5px; padding: 0 10px; } }

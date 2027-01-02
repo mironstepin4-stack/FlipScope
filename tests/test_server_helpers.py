@@ -68,6 +68,52 @@ class ServerHelperTests(unittest.TestCase):
         self.assertEqual(item["max_price"], 40000)
         self.assertEqual(item["query"], "Vivo X300 Pro")
 
+    def test_norm_city_aliases(self) -> None:
+        self.assertEqual(server._norm_city("  г. Санкт-Петербург "), "санкт-петербург")
+        self.assertEqual(server._norm_city("СПб"), "санкт-петербург")
+        self.assertEqual(server._norm_city("Питер"), "санкт-петербург")
+        self.assertEqual(server._norm_city("Москва"), "москва")
+        self.assertEqual(server._norm_city(None), "")
+
+    def test_catalog_city_filter(self) -> None:
+        base = {
+            "total_listings": 4,
+            "brands": [{"name": "Apple", "count": 4}],
+            "models": [
+                {
+                    "label": "Apple iPhone 15 128GB", "brand": "Apple", "model": "iPhone 15", "storage_gb": 128,
+                    "all_prices": [40000, 42000, 41000, 50000],
+                    "by_city": {
+                        "москва": {"name": "Москва", "prices": [40000, 42000, 41000], "photo": ""},
+                        "казань": {"name": "Казань", "prices": [50000], "photo": ""},
+                    },
+                    "cities_total": 2, "sample_url": "", "photo": "", "model3d": "",
+                },
+            ],
+        }
+        old_base = server._catalog_base
+        server._catalog_base = lambda: base
+        try:
+            all_cities = server._build_catalog({})
+            moscow = server._build_catalog({"city": ["Москва"]})
+            kazan = server._build_catalog({"city": ["Казань"]})
+            samara = server._build_catalog({"city": ["Самара"]})
+            spb = server._build_catalog({"city": ["СПб"]})
+        finally:
+            server._catalog_base = old_base
+        self.assertEqual(all_cities["models"][0]["median_price"], 41500)
+        self.assertEqual(all_cities["models"][0]["cities"], 2)
+        self.assertEqual(moscow["city"], "Москва")
+        self.assertEqual(moscow["models"][0]["count"], 3)
+        self.assertEqual(moscow["models"][0]["median_price"], 41000)
+        self.assertEqual(moscow["models"][0]["cities"], 1)
+        self.assertFalse(moscow["models"][0]["low_confidence"])
+        self.assertEqual(kazan["city"], "Казань")
+        self.assertEqual(kazan["models"][0]["count"], 1)
+        self.assertTrue(kazan["models"][0]["low_confidence"])
+        self.assertEqual(samara["models"], [])
+        self.assertEqual(spb["models"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

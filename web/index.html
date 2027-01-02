@@ -139,10 +139,14 @@
                   <button type="button" class="source-btn active" data-source="demo" role="tab" aria-selected="true">Демо-база <i id="source-demo-count">35</i></button>
                   <button type="button" class="source-btn" data-source="own" role="tab" aria-selected="false">Мои объявления <i id="source-own-count">0</i></button>
                 </div>
-                <label class="city-filter" title="Фильтр по городу для поиска и каталога">
+                <label class="city-filter" title="Твой город: запоминается и применяется к поиску, каталогу и обмену">
                   <span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-pin"></use></svg></span>
-                  <select id="city-select" aria-label="Город для поиска и каталога"><option value="">Все города</option></select>
+                  <select id="city-select" aria-label="Мой город для поиска и каталога"><option value="">Мой город</option></select>
                 </label>
+                <button type="button" class="city-only-btn" id="only-city-toggle" aria-pressed="false" title="Показывать объявления только в моём городе">
+                  <svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-pin"></use></svg>
+                  <span>Только мой город</span>
+                </button>
               </div>
               <button type="button" class="ghost-btn" data-open-own><span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="/assets/icons/ui.svg#i-plus"></use></svg></span> Добавить / импортировать</button>
             </div>

@@ -69,6 +69,7 @@
     lastSource: "demo",
     lastCity: "",
     city: "",
+    onlyCity: false,
     totalCities: 0,
     loading: false,
     pendingQuery: null,
@@ -77,6 +78,7 @@
   };
 
   const STORAGE_CITY = "flipscope.city.v1";
+  const STORAGE_ONLY_CITY = "flipscope.onlyCity.v1";
   const STORAGE_SESSION = "flipscope.session.v1";
   const STORAGE_ACCOUNT = "flipscope.account.v1";
   const STORAGE_FAVORITES = "flipscope.favorites.v1";
@@ -461,6 +463,8 @@
     } else {
       note.textContent = "Демо-режим: 35 синтетических объявлений для проверки логики. Это не реальные лоты Авито.";
     }
+    const cityNow = activeCity();
+    if (cityNow) note.textContent = `${note.textContent} Фильтр: только ${cityNow}.`;
   }
 
   function countText() {
@@ -1349,7 +1353,7 @@
       const payload = {
         query,
         source: state.source,
-        city: state.source === "avito" ? state.city : undefined,
+        city: activeCity() || undefined,
         listings: state.source === "own" ? state.own : undefined,
       };
       const response = await apiFetch("/api/search", {
@@ -1396,7 +1400,7 @@
       state.hasSearched = true;
       state.lastQuery = query;
       state.lastSource = state.source;
-      state.lastCity = state.source === "avito" ? (data.city || state.city || "") : "";
+      state.lastCity = data.city || "";
       renderResults();
       renderUsage();
       if (state.visible === 0 && state.matched === 0) {
@@ -2013,7 +2017,27 @@
   let activeViewer = null;
   let catalogRequestId = 0;
 
+  // «Мой город» запоминается отдельно, а переключатель «Только мой город»
+  // решает, применять ли его к поиску, каталогу, обмену и топу возможностей.
+  function activeCity() {
+    return state.onlyCity && state.city ? state.city : "";
+  }
+
+  function updateOnlyCityUI() {
+    const button = $("#only-city-toggle");
+    if (!button) return;
+    const active = Boolean(activeCity());
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.title = !state.city
+      ? "Сначала выбери свой город в списке рядом"
+      : active
+        ? `Фильтр включён: только ${state.city}. Нажми, чтобы искать по всем городам.`
+        : `Мой город: ${state.city}. Нажми, чтобы искать только по нему.`;
+  }
+
   function syncCitySelects() {
+    const shown = activeCity();
     ["#city-select", "#catalog-city"].forEach((selector) => {
       const select = $(selector);
       if (!select) return;
@@ -2023,24 +2047,63 @@
         option.textContent = state.city;
         select.appendChild(option);
       }
-      select.value = state.city || "";
+      select.value = shown;
     });
+    updateOnlyCityUI();
   }
 
   function setCity(city, options = {}) {
     const value = String(city || "").trim().slice(0, 80);
     const previous = state.city;
     state.city = value;
-    try { localStorage.setItem(STORAGE_CITY, value); } catch { /* ignore */ }
+    state.onlyCity = Boolean(value);
+    try {
+      localStorage.setItem(STORAGE_CITY, value);
+      localStorage.setItem(STORAGE_ONLY_CITY, state.onlyCity ? "1" : "0");
+    } catch { /* ignore */ }
+    // На демо-базе фильтр города почти всегда пуст — сразу переключаем на живой Авито.
+    if (value && state.source === "demo" && Number(state.sources.avito) > 0) {
+      setSource("avito", { silent: true });
+    }
     syncCitySelects();
+    updateSourceUI();
     const exCity = $("#ex-city");
     if (exCity && (!exCity.value || exCity.value === previous)) exCity.value = value || exCity.value;
     if (!options.silent) {
-      toast(value ? `Город: ${value}. Каталог и поиск по Авито — только по нему.` : "Город сброшен — показываем все города России.");
+      toast(value
+        ? `Мой город: ${value}. Ищем только там — каталог, поиск и обмен.`
+        : "Показываем все города России. Мой город можно вернуть кнопкой «Только мой город».");
     }
     const oppCity = $("#opp-city");
-    if (oppCity) oppCity.textContent = `Город: ${value || "все города"}`;
+    if (oppCity) oppCity.textContent = `Город: ${activeCity() || "все города"}`;
     if (!options.skipCatalog) loadCatalog();
+    if (isPro()) {
+      proState.oppLoaded = false;
+      loadOpportunities(true);
+      if (proState.compareQuery) runCompare(proState.compareQuery);
+    }
+  }
+
+  function toggleOnlyCity() {
+    if (!state.city) {
+      const select = $("#city-select");
+      if (select) select.focus();
+      toast("Сначала выбери свой город в списке рядом — он запомнится.");
+      return;
+    }
+    state.onlyCity = !state.onlyCity;
+    try { localStorage.setItem(STORAGE_ONLY_CITY, state.onlyCity ? "1" : "0"); } catch { /* ignore */ }
+    if (state.onlyCity && state.source === "demo" && Number(state.sources.avito) > 0) {
+      setSource("avito", { silent: true });
+    }
+    syncCitySelects();
+    updateSourceUI();
+    const oppCity = $("#opp-city");
+    if (oppCity) oppCity.textContent = `Город: ${activeCity() || "все города"}`;
+    toast(state.onlyCity
+      ? `Только мой город: ${state.city}.`
+      : `Все города России. Мой город (${state.city}) сохранён — включить можно той же кнопкой.`);
+    loadCatalog();
     if (isPro()) {
       proState.oppLoaded = false;
       loadOpportunities(true);
@@ -2050,7 +2113,7 @@
 
   async function loadCatalog() {
     const requestId = ++catalogRequestId;
-    const city = state.city;
+    const city = activeCity();
     try {
       const query = `limit=2000${city ? `&city=${encodeURIComponent(city)}` : ""}`;
       const response = await apiFetch(`/api/catalog?${query}`);
@@ -2076,7 +2139,7 @@
   }
 
   function catalogHasActiveFilters() {
-    return Boolean(catalog.brand || catalog.query || state.city || catalog.minPrice !== "" || catalog.maxPrice !== "" || catalog.favoritesOnly);
+    return Boolean(catalog.brand || catalog.query || activeCity() || catalog.minPrice !== "" || catalog.maxPrice !== "" || catalog.favoritesOnly);
   }
 
   function filteredCatalog() {
@@ -2130,9 +2193,10 @@
     $("#catalog-empty").classList.toggle("hidden", !empty);
     if (empty) {
       const hasFilters = catalogHasActiveFilters();
-      $("#catalog-empty-title").textContent = state.city ? `В городе ${state.city} ничего не нашлось` : "Ничего не нашли";
+      const cityNow = activeCity();
+      $("#catalog-empty-title").textContent = cityNow ? `В городе ${cityNow} ничего не нашлось` : "Ничего не нашли";
       $("#catalog-empty-text").textContent = hasFilters
-        ? (state.city ? "Попробуй сбросить город, цену или бренд — в других городах России эта модель точно есть." : "Попробуй изменить цену, бренд или запрос — например, «x300» или «redmi».")
+        ? (cityNow ? "Попробуй сбросить город, цену или бренд — в других городах России эта модель точно есть." : "Попробуй изменить цену, бренд или запрос — например, «x300» или «redmi».")
         : "Попробуй короче: например, «x300» или «redmi».";
     }
     $("#catalog-reset").classList.toggle("hidden", !catalogHasActiveFilters());
@@ -2260,7 +2324,7 @@
         : state.usage?.revoked ? "Подписка отозвана — инструменты недоступны" : "Доступно по подписке";
     }
     const cityLabel = $("#opp-city");
-    if (cityLabel) cityLabel.textContent = `Город: ${state.city || "все города"}`;
+    if (cityLabel) cityLabel.textContent = `Город: ${activeCity() || "все города"}`;
     if (pro) {
       if (!proState.oppLoaded) loadOpportunities(false);
     } else {
@@ -2296,7 +2360,7 @@
     try {
       const params = new URLSearchParams();
       params.set("limit", "9");
-      if (state.city) params.set("city", state.city);
+      if (activeCity()) params.set("city", activeCity());
       const budget = $("#opp-budget")?.value || "";
       if (budget) params.set("max_price", budget);
       const response = await apiFetch(`/api/opportunities?${params.toString()}`);
@@ -2373,7 +2437,7 @@
       const response = await apiFetch("/api/compare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, city: state.city || "" }),
+        body: JSON.stringify({ query, city: activeCity() || "" }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 403) {
@@ -2386,7 +2450,7 @@
       proState.compareItems = Array.isArray(data.items) ? data.items : [];
       proState.compareSelected = new Set(proState.compareItems.slice(0, Math.min(3, proState.compareItems.length)).map((item) => item.id));
       if (!proState.compareItems.length) {
-        hint.textContent = `По запросу «${query}»${state.city ? ` в городе ${state.city}` : ""} ничего не нашлось. Попробуй другое название модели или сбрось город.`;
+        hint.textContent = `По запросу «${query}»${activeCity() ? ` в городе ${activeCity()}` : ""} ничего не нашлось. Попробуй другое название модели или сбрось город.`;
         return;
       }
       renderCompare();
@@ -3690,6 +3754,7 @@
     ["#city-select", "#catalog-city"].forEach((selector) => {
       $(selector).addEventListener("change", (event) => setCity(event.target.value));
     });
+    $("#only-city-toggle").addEventListener("click", toggleOnlyCity);
     $("#compare-form").addEventListener("submit", (event) => {
       event.preventDefault();
       runCompare($("#compare-query").value);
@@ -3840,7 +3905,11 @@
   }
 
   async function init() {
-    try { state.city = localStorage.getItem(STORAGE_CITY) || ""; } catch { state.city = ""; }
+    try {
+      state.city = localStorage.getItem(STORAGE_CITY) || "";
+      const savedOnly = localStorage.getItem(STORAGE_ONLY_CITY);
+      state.onlyCity = savedOnly === null ? Boolean(state.city) : savedOnly === "1" && Boolean(state.city);
+    } catch { state.city = ""; state.onlyCity = false; }
     const savedSource = localStorage.getItem(STORAGE_SOURCE);
     state.source = savedSource === "own" && state.own.length
       ? "own"
