@@ -2230,6 +2230,7 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
         link = _telegram_site_link()
         titles: list[str] = []
         errors: list[str] = []
+        photos_sent = 0
         for deal in picked:
             name = str(deal.config.label if deal.config else deal.listing.title)
             photo = next(iter(_listing_photos(deal.listing.extra)), "")
@@ -2237,6 +2238,8 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
             ok, status = (False, "no_photo")
             if photo:
                 ok, status = _telegram_send_photo(photo, caption, "Смотреть на FlipScope", link)
+                if ok:
+                    photos_sent += 1
             if not ok:
                 # Если фото не приняли — публикуем тот же тизер текстом с кнопкой на сайт.
                 ok, status = _send_telegram(caption, link, disable_preview=True, button_text="Смотреть на FlipScope")
@@ -2271,7 +2274,14 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
             }
         )
         _save_json_file(TG_DIGEST_STATE_FILE, state)
-        return {"sent": len(titles), "status": "ok", "sent_at": now_iso, "titles": titles, "failed": errors}
+        return {
+            "sent": len(titles),
+            "status": "ok",
+            "sent_at": now_iso,
+            "titles": titles,
+            "photos": photos_sent,
+            "failed": errors,
+        }
 
 
 def _telegram_digest_loop() -> None:
@@ -3476,7 +3486,9 @@ class AppHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "sent": int(result.get("sent") or 0),
+                    "photos": int(result.get("photos") or 0),
                     "titles": result.get("titles") or [],
+                    "failed": result.get("failed") or [],
                     "sent_at": result.get("sent_at") or "",
                 }
             )

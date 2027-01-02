@@ -205,6 +205,8 @@ class ServerHelperTests(unittest.TestCase):
                 third = server._maybe_send_hot_digest(force=True)
                 status = server._tg_digest_status()
         self.assertEqual(first["sent"], 1)
+        self.assertEqual(first["photos"], 1)
+        self.assertEqual(first["failed"], [])
         self.assertEqual(second["sent"], 0)
         self.assertEqual(third["sent"], 1)
         self.assertEqual(len(photos), 2)
@@ -255,6 +257,7 @@ class ServerHelperTests(unittest.TestCase):
                 mock.patch.object(server, "_live_deals", lambda: [deal]):
                 result = server._maybe_send_hot_digest(force=True)
         self.assertEqual(result["sent"], 1)
+        self.assertEqual(result["photos"], 0)
         self.assertEqual(len(texts), 1)
         text, url, button_text = texts[0]
         self.assertIn("Горячий лот FlipScope", text)
