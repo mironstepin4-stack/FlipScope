@@ -114,6 +114,85 @@ class ServerHelperTests(unittest.TestCase):
         self.assertEqual(samara["models"], [])
         self.assertEqual(spb["models"], [])
 
+    def test_as_bool(self) -> None:
+        self.assertTrue(server._as_bool("да"))
+        self.assertTrue(server._as_bool("1"))
+        self.assertTrue(server._as_bool("on"))
+        self.assertFalse(server._as_bool("off", True))
+        self.assertFalse(server._as_bool("0", True))
+        self.assertTrue(server._as_bool(None, True))
+        self.assertFalse(server._as_bool("", False))
+
+    def test_format_hot_digest(self) -> None:
+        listing = Listing(
+            id="hot1",
+            title="iPhone 13 128GB",
+            price=40000,
+            url="https://www.avito.ru/moskva/telefony/iphone_13_128gb_123",
+            city="Москва",
+        )
+        deal = server.analyze_listings([listing], server.Settings())[0]
+        deal.tier = "HOT"
+        deal.market_base = 60000
+        deal.adjusted_market = 60000
+        deal.profit = 8000
+        deal.roi = 0.2
+        text = server._format_hot_digest([deal], "2027-01-02T10:00:00+00:00")
+        self.assertIn("Горячие лоты FlipScope", text)
+        self.assertIn("02.01 в 13:00 МСК", text)
+        self.assertIn("Цена: 40 000 ₽", text)
+        self.assertIn("рынок 60 000 ₽", text)
+        self.assertIn("Доход: +8 000 ₽", text)
+        self.assertIn("ROI 20,0%", text)
+        self.assertIn("Москва", text)
+        self.assertIn("https://www.avito.ru/moskva/telefony/iphone_13_128gb_123", text)
+        self.assertIn(server.PUBLIC_BASE_URL, text)
+
+    def test_maybe_send_hot_digest_dedup(self) -> None:
+        from unittest import mock
+
+        listing = Listing(
+            id="hot2",
+            title="iPhone 13 128GB",
+            price=40000,
+            url="https://www.avito.ru/moskva/telefony/iphone_13_128gb_456",
+            city="Москва",
+        )
+        deal = server.analyze_listings([listing], server.Settings())[0]
+        deal.tier = "HOT"
+        deal.market_base = 60000
+        deal.adjusted_market = 60000
+        deal.profit = 8000
+        deal.roi = 0.2
+        settings = dict(server.DEFAULT_SETTINGS)
+        settings.update({"tg_digest_enabled": True, "tg_digest_minutes": 180, "tg_digest_limit": 5})
+        sent: list[str] = []
+
+        def fake_send(text, url="", chat_id=None, disable_preview=False):
+            sent.append(text)
+            return True, "ok"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(server, "TG_DIGEST_STATE_FILE", Path(tmp) / "digest.json"), \
+                mock.patch.object(server, "_load_settings", lambda: dict(settings)), \
+                mock.patch.object(server, "_telegram_config", lambda: ("token", "@flipscope")), \
+                mock.patch.object(server, "_send_telegram", fake_send), \
+                mock.patch.object(server, "_live_deals", lambda: [deal]):
+                first = server._maybe_send_hot_digest(force=True)
+                second = server._maybe_send_hot_digest(force=True)
+                deal.listing.price = 37000
+                third = server._maybe_send_hot_digest(force=True)
+                status = server._tg_digest_status()
+        self.assertEqual(first["sent"], 1)
+        self.assertEqual(second["sent"], 0)
+        self.assertEqual(third["sent"], 1)
+        self.assertEqual(len(sent), 2)
+        self.assertIn("Горячие лоты FlipScope", sent[0])
+        self.assertEqual(status["last_count"], 1)
+        self.assertTrue(status["last_sent_at"])
+        self.assertTrue(status["enabled"])
+        self.assertEqual(status["minutes"], 180)
+
 
 if __name__ == "__main__":
     unittest.main()

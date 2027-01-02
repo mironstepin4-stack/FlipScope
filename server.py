@@ -39,6 +39,7 @@ if DATA_DIR != SOURCE_DATA_DIR.resolve():
         "avito_live.json",
         "alerts.json",
         "alert_state.json",
+        "telegram_digest_state.json",
         "queries.txt",
         "settings.json",
         "deals_cache.pkl",
@@ -71,6 +72,7 @@ WATCH_FILE = DATA_DIR / "watchlist.json"
 TG_LINKS_FILE = DATA_DIR / "telegram_links.json"
 SNAPSHOT_STATUS_FILE = DATA_DIR / "snapshot_status.json"
 LIVE_SUMMARY_FILE = DATA_DIR / "live_summary.json"
+TG_DIGEST_STATE_FILE = DATA_DIR / "telegram_digest_state.json"
 
 
 def _load_dotenv(path: Path) -> None:
@@ -730,7 +732,24 @@ DEFAULT_SETTINGS = {
     "price_90": 399,
     "telegram_bot_token": os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
     "telegram_channel": os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
+    # Автоподборка горячих лотов в Telegram-канал.
+    "tg_digest_enabled": True,
+    "tg_digest_minutes": 180,
+    "tg_digest_limit": 5,
 }
+
+
+def _as_bool(value: object, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value if value is not None else "").strip().lower()
+    if text in ("1", "true", "yes", "on", "да", "вкл"):
+        return True
+    if text in ("0", "false", "no", "off", "нет", "выкл"):
+        return False
+    return default
 
 
 def _normalize_query(query: str) -> list[str]:
@@ -1771,6 +1790,15 @@ def _load_settings() -> dict:
     if channel.startswith("http://") or channel.startswith("https://") or "t.me/" in channel:
         channel = re.sub(r"^https?://(t\.me|telegram\.me)/", "", channel).strip("/")
     settings["telegram_channel"] = ("@" + channel) if channel and not channel.startswith("@") and not channel.lstrip("-").isdigit() else channel
+    settings["tg_digest_enabled"] = _as_bool(settings.get("tg_digest_enabled"), True)
+    try:
+        settings["tg_digest_minutes"] = max(15, min(1440, int(settings.get("tg_digest_minutes") or 180)))
+    except (TypeError, ValueError):
+        settings["tg_digest_minutes"] = 180
+    try:
+        settings["tg_digest_limit"] = max(1, min(10, int(settings.get("tg_digest_limit") or 5)))
+    except (TypeError, ValueError):
+        settings["tg_digest_limit"] = 5
     return settings
 
 
@@ -1897,7 +1925,7 @@ def _telegram_call(token: str, method: str, payload: dict, timeout: float = 10.0
         return json.loads(response.read().decode("utf-8"))
 
 
-def _send_telegram(text: str, url: str = "", chat_id: str | int | None = None) -> tuple[bool, str]:
+def _send_telegram(text: str, url: str = "", chat_id: str | int | None = None, disable_preview: bool = False) -> tuple[bool, str]:
     token, channel = _telegram_config()
     target = chat_id if chat_id not in (None, "") else channel
     if not token or not target:
@@ -1905,7 +1933,7 @@ def _send_telegram(text: str, url: str = "", chat_id: str | int | None = None) -
     payload: dict = {
         "chat_id": target,
         "text": text,
-        "disable_web_page_preview": False,
+        "disable_web_page_preview": bool(disable_preview),
     }
     if url:
         payload["reply_markup"] = {
@@ -2041,6 +2069,154 @@ def _emit_alerts_from_deals(deals: list, candidate_ids: set[str], now: str, limi
         _save_json_file(ALERTS_FILE, alerts[:100])
         _save_json_file(ALERT_STATE_FILE, alert_state)
     return created
+
+
+_TG_DIGEST_LOCK = threading.Lock()
+
+
+def _tg_digest_status() -> dict:
+    settings = _load_settings()
+    state = _load_json_file(TG_DIGEST_STATE_FILE, {})
+    if not isinstance(state, dict):
+        state = {}
+    return {
+        "enabled": bool(settings.get("tg_digest_enabled", True)),
+        "minutes": int(settings.get("tg_digest_minutes") or 180),
+        "limit": int(settings.get("tg_digest_limit") or 5),
+        "last_sent_at": str(state.get("last_sent_at") or ""),
+        "last_check_at": str(state.get("last_check_at") or ""),
+        "last_count": int(state.get("last_count") or 0),
+    }
+
+
+def _format_hot_digest(deals: list, now_iso: str = "") -> str:
+    """Одна компактная подборка горячих лотов для Telegram-канала."""
+    try:
+        ts = datetime.fromisoformat(now_iso) if now_iso else datetime.now(timezone.utc)
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        stamp = (ts + timedelta(hours=3)).strftime("%d.%m в %H:%M МСК")
+    except ValueError:
+        stamp = ""
+    lines = [f"🔥 Горячие лоты FlipScope — подборка{(' на ' + stamp) if stamp else ''}", ""]
+    for index, deal in enumerate(deals, 1):
+        listing = deal.listing
+        name = deal.config.label if deal.config else listing.title
+        market = deal.adjusted_market or deal.market_base or 0
+        discount = (1 - listing.price / market) * 100 if market else 0
+        price_line = f"Цена: {_fmt_money(listing.price)}"
+        if market:
+            price_line += f" · рынок {_fmt_money(market)}" + (f" (−{discount:.0f}%)" if discount > 0 else "")
+        profit_line = (
+            f"Доход: {'+' if (deal.profit or 0) >= 0 else '−'}{_fmt_money(abs(deal.profit or 0))}"
+            f" · ROI {(deal.roi or 0) * 100:.1f}%"
+        ).replace(".", ",")
+        if listing.city:
+            profit_line += f" · {listing.city}"
+        lines.append(f"{index}) {name}")
+        lines.append(price_line)
+        lines.append(profit_line)
+        url = _safe_avito_url(getattr(listing, "url", ""))
+        if url:
+            lines.append(url)
+        lines.append("")
+    lines.append("Проверяй телефон и продавца лично. Это ориентир, а не гарантия прибыли.")
+    lines.append(f"Все лоты и фильтры: {PUBLIC_BASE_URL}")
+    return "\n".join(lines)[:3950]
+
+
+def _maybe_send_hot_digest(force: bool = False) -> dict:
+    """Автоподборка: раз в N минут отправляет в канал новые HOT-лоты, которые ещё не уходили.
+
+    Повторно тот же лот не шлём, пока его цена не снизилась. Если новых лотов нет —
+    молчим, чтобы канал не засорять.
+    """
+    settings = _load_settings()
+    token, channel = _telegram_config()
+    if not token or not channel:
+        return {"sent": 0, "status": "not_configured", "message": "Сначала сохрани токен бота и канал."}
+    if not force and not settings.get("tg_digest_enabled", True):
+        return {"sent": 0, "status": "disabled"}
+    interval = int(settings.get("tg_digest_minutes") or 180) * 60
+    limit = int(settings.get("tg_digest_limit") or 5)
+    with _TG_DIGEST_LOCK:
+        state = _load_json_file(TG_DIGEST_STATE_FILE, {})
+        if not isinstance(state, dict):
+            state = {}
+        now_ts = time.time()
+        last_check = float(state.get("last_check_ts") or 0)
+        if not force and last_check and now_ts - last_check < interval:
+            return {
+                "sent": 0,
+                "status": "wait",
+                "next_in": max(0, int(interval - (now_ts - last_check))),
+                "last_sent_at": str(state.get("last_sent_at") or ""),
+            }
+        deals = _live_deals()
+        now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if not deals:
+            state.update({"last_check_ts": now_ts, "last_check_at": now_iso})
+            _save_json_file(TG_DIGEST_STATE_FILE, state)
+            return {"sent": 0, "status": "empty", "message": "Живая база пуста."}
+        sent_map = state.get("sent") if isinstance(state.get("sent"), dict) else {}
+        picked = []
+        for deal in deals:
+            if deal.tier != "HOT" or not _quality_deal(deal):
+                continue
+            if deal.profit is None or float(deal.profit) <= 0:
+                continue
+            if not _safe_avito_url(deal.listing.url):
+                continue
+            lid = str(deal.listing.id)
+            previous = sent_map.get(lid) if isinstance(sent_map.get(lid), dict) else None
+            if previous and float(previous.get("price") or 0) <= float(deal.listing.price or 0):
+                continue
+            picked.append(deal)
+        picked.sort(key=lambda d: (-float(d.profit or 0), -float(d.score or 0)))
+        picked = picked[:limit]
+        if not picked:
+            state.update({"last_check_ts": now_ts, "last_check_at": now_iso})
+            _save_json_file(TG_DIGEST_STATE_FILE, state)
+            return {"sent": 0, "status": "empty", "message": "Новых горячих лотов нет — все уже отправлены."}
+        message = _format_hot_digest(picked, now_iso)
+        ok, status = _send_telegram(message, "", disable_preview=True)
+        if not ok:
+            return {"sent": 0, "status": "error", "error": status, "message": f"Telegram не принял подборку: {status}"}
+        titles = []
+        for deal in picked:
+            lid = str(deal.listing.id)
+            sent_map[lid] = {"price": int(deal.listing.price or 0), "sent_at": now_iso}
+            titles.append(str(deal.config.label if deal.config else deal.listing.title))
+        if len(sent_map) > 3000:
+            ordered = sorted(sent_map.items(), key=lambda kv: str((kv[1] or {}).get("sent_at") or ""))
+            sent_map = dict(ordered[-3000:])
+        state.update(
+            {
+                "sent": sent_map,
+                "last_check_ts": time.time(),
+                "last_check_at": now_iso,
+                "last_sent_at": now_iso,
+                "last_count": len(picked),
+                "last_titles": titles,
+            }
+        )
+        _save_json_file(TG_DIGEST_STATE_FILE, state)
+        return {"sent": len(picked), "status": "ok", "sent_at": now_iso, "titles": titles}
+
+
+def _telegram_digest_loop() -> None:
+    """Фоновая автоподборка горячих лотов в Telegram-канал."""
+    time.sleep(40)
+    while True:
+        try:
+            result = _maybe_send_hot_digest(False)
+            if result.get("status") == "ok":
+                print("telegram digest sent:", result.get("sent"), flush=True)
+            elif result.get("status") == "error":
+                print("telegram digest error:", str(result.get("error"))[:160], flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print("telegram digest loop:", str(exc)[:200], flush=True)
+        time.sleep(60)
 
 
 def _notify_watchlist(deals: list, candidate_ids: set[str], now: str) -> int:
@@ -2473,6 +2649,7 @@ class AppHandler(BaseHTTPRequestHandler):
                         "catalog_cache": CATALOG_CACHE_FILE.is_file(),
                         "update": status_doc,
                     },
+                    "digest": _tg_digest_status(),
                     "journal_total": sum(len(v) for v in JOURNAL_STORE.all().values()),
                     "watch_total": sum(len(v) for v in WATCH_STORE.all().values()),
                 }
@@ -2565,6 +2742,9 @@ class AppHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/admin/telegram/test":
             self._handle_admin_telegram_test()
+            return
+        if path == "/api/admin/telegram/digest":
+            self._handle_admin_telegram_digest()
             return
         if path == "/api/admin/snapshot":
             self._handle_admin_snapshot()
@@ -3216,6 +3396,25 @@ class AppHandler(BaseHTTPRequestHandler):
                 hint = " Выдай боту права администратора канала (публикация сообщений)."
             self._send_json({"error": f"Telegram не принял сообщение: {status}.{hint}"}, 400)
 
+    def _handle_admin_telegram_digest(self) -> None:
+        if not self._is_admin():
+            self._send_json({"error": "Требуется вход владельца"}, 401)
+            return
+        result = _maybe_send_hot_digest(force=True)
+        if result.get("status") == "ok":
+            self._send_json(
+                {
+                    "ok": True,
+                    "sent": int(result.get("sent") or 0),
+                    "titles": result.get("titles") or [],
+                    "sent_at": result.get("sent_at") or "",
+                }
+            )
+        elif result.get("status") == "empty":
+            self._send_json({"ok": True, "sent": 0, "message": result.get("message") or "Новых горячих лотов нет."})
+        else:
+            self._send_json({"error": result.get("message") or result.get("error") or "Не удалось отправить подборку"}, 400)
+
     def _handle_admin_snapshot(self) -> None:
         """Полная загрузка нового снимка avito_live.json (обычный JSON или gzip)."""
         if not self._is_admin():
@@ -3635,6 +3834,28 @@ class AppHandler(BaseHTTPRequestHandler):
             value = str(payload.get("telegram_bot_token") or "").strip()[:200]
             if value:
                 settings["telegram_bot_token"] = value
+        if "tg_digest_enabled" in payload:
+            settings["tg_digest_enabled"] = _as_bool(payload.get("tg_digest_enabled"), True)
+        if "tg_digest_minutes" in payload:
+            try:
+                minutes = int(float(payload.get("tg_digest_minutes")))
+            except (TypeError, ValueError):
+                self._send_json({"error": "Интервал подборки должен быть числом минут"}, 400)
+                return
+            if minutes < 15 or minutes > 1440:
+                self._send_json({"error": "Интервал подборки — от 15 до 1440 минут"}, 400)
+                return
+            settings["tg_digest_minutes"] = minutes
+        if "tg_digest_limit" in payload:
+            try:
+                limit = int(float(payload.get("tg_digest_limit")))
+            except (TypeError, ValueError):
+                self._send_json({"error": "Число лотов в подборке должно быть числом"}, 400)
+                return
+            if limit < 1 or limit > 10:
+                self._send_json({"error": "В подборке может быть от 1 до 10 лотов"}, 400)
+                return
+            settings["tg_digest_limit"] = limit
         _save_json_file(SETTINGS_FILE, settings)
         self._send_json({"ok": True, "settings": _admin_settings_view(), "public": _public_config()})
 
@@ -3884,6 +4105,7 @@ def main() -> None:
         print("Не удалось подготовить сводку базы:", str(exc)[:160])
     threading.Thread(target=_update_worker_loop, name="flipscope-update", daemon=True).start()
     threading.Thread(target=_telegram_bot_loop, name="flipscope-tg-bot", daemon=True).start()
+    threading.Thread(target=_telegram_digest_loop, name="flipscope-tg-digest", daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), AppHandler).serve_forever()
 
 

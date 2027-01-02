@@ -77,6 +77,28 @@
     if (tgState) tgState.textContent = settings.telegram_token_set ? "токен сохранён" : "не задан";
     const tgChannel = $("#set-tg-channel");
     if (tgChannel) tgChannel.value = settings.telegram_channel || "";
+    const digestEnabled = $("#set-tg-digest-enabled");
+    if (digestEnabled) digestEnabled.checked = settings.tg_digest_enabled !== false;
+    const digestMinutes = $("#set-tg-digest-minutes");
+    if (digestMinutes) digestMinutes.value = settings.tg_digest_minutes || 180;
+    const digestLimit = $("#set-tg-digest-limit");
+    if (digestLimit) digestLimit.value = settings.tg_digest_limit || 5;
+  }
+
+  function renderDigest(digest) {
+    const box = $("#tg-digest-status");
+    if (!box) return;
+    const d = digest || {};
+    const lines = [];
+    lines.push(d.enabled === false
+      ? "Автоподборка: <b>выключена</b>."
+      : `Автоподборка: <b>включена</b>, раз в ${Number(d.minutes || 180)} мин, до ${Number(d.limit || 5)} лотов.`);
+    if (d.last_sent_at) {
+      lines.push(`Последняя подборка: <b>${escapeHtml(formatDate(d.last_sent_at))}</b> (${Number(d.last_count || 0)} шт.)`);
+    } else {
+      lines.push("Подборка ещё не отправлялась.");
+    }
+    box.innerHTML = lines.join("<br>");
   }
 
   let snapshotTimer = 0;
@@ -133,6 +155,12 @@
     const channel = $("#set-tg-channel").value.trim();
     const body = { telegram_channel: channel };
     if (token) body.telegram_bot_token = token;
+    const digestEnabled = $("#set-tg-digest-enabled");
+    if (digestEnabled) body.tg_digest_enabled = digestEnabled.checked;
+    const digestMinutes = $("#set-tg-digest-minutes");
+    if (digestMinutes && digestMinutes.value !== "") body.tg_digest_minutes = Number(digestMinutes.value);
+    const digestLimit = $("#set-tg-digest-limit");
+    if (digestLimit && digestLimit.value !== "") body.tg_digest_limit = Number(digestLimit.value);
     const data = await api("/api/admin/settings", { method: "POST", body });
     if (overview) overview.settings = data.settings;
     renderSettings(data.settings);
@@ -170,6 +198,35 @@
       toast(error.message || "Не удалось отправить тест");
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = "Проверить отправку"; }
+    }
+  }
+
+  async function handleTelegramDigest() {
+    const status = $("#tg-status");
+    const btn = $("#tg-digest-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Отправляем…"; }
+    try {
+      await saveTelegramSettings(false);
+      const data = await api("/api/admin/telegram/digest", { method: "POST", body: {} });
+      if (Number(data.sent || 0) > 0) {
+        const titles = Array.isArray(data.titles) ? data.titles.slice(0, 3).join(", ") : "";
+        const text = `Подборка из ${data.sent} лотов отправлена в канал${titles ? ": " + titles : ""}.`;
+        if (status) status.textContent = text;
+        toast("Подборка отправлена в Telegram-канал");
+      } else {
+        const text = data.message || "Новых горячих лотов нет — все уже отправлены.";
+        if (status) status.textContent = text;
+        toast(text);
+      }
+      try {
+        overview = await api("/api/admin/overview");
+        if (overview && overview.digest) renderDigest(overview.digest);
+      } catch { /* не критично */ }
+    } catch (error) {
+      if (status) status.textContent = error.message || "Не удалось отправить подборку";
+      toast(error.message || "Не удалось отправить подборку");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Отправить подборку горячих лотов сейчас"; }
     }
   }
 
@@ -281,6 +338,7 @@
     renderSettings(overview.settings || {});
     renderCodes(overview.codes || []);
     renderSnapshot(overview.snapshot || {});
+    renderDigest(overview.digest || {});
   }
 
   async function loadOverview() {
@@ -376,6 +434,7 @@
     $("#settings-form").addEventListener("submit", handleSaveSettings);
     $("#telegram-form").addEventListener("submit", handleTelegramSave);
     $("#tg-test-btn").addEventListener("click", handleTelegramTest);
+    $("#tg-digest-btn").addEventListener("click", handleTelegramDigest);
     $("#snapshot-pick").addEventListener("click", () => $("#snapshot-file").click());
     $("#snapshot-file").addEventListener("change", handleSnapshotFile);
     $("#snapshot-upload").addEventListener("click", handleSnapshotUpload);
