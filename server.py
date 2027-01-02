@@ -2209,6 +2209,9 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
                 continue
             if not _safe_avito_url(deal.listing.url):
                 continue
+            # В канал берём только лоты с фото — каждый пост должен быть с картинкой.
+            if not _listing_photos(deal.listing.extra):
+                continue
             lid = str(deal.listing.id)
             previous = sent_map.get(lid) if isinstance(sent_map.get(lid), dict) else None
             if previous and float(previous.get("price") or 0) <= float(deal.listing.price or 0):
