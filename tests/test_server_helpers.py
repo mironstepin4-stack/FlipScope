@@ -265,6 +265,66 @@ class ServerHelperTests(unittest.TestCase):
         self.assertEqual(button_text, "Смотреть на FlipScope")
         self.assertEqual(result.get("failed"), [])
 
+    def test_image_kind(self) -> None:
+        self.assertEqual(server._image_kind(b"\xff\xd8\xff\xe0rest"), ("photo.jpg", "image/jpeg"))
+        self.assertEqual(server._image_kind(b"\x89PNG\r\n\x1a\nrest"), ("photo.png", "image/png"))
+        self.assertEqual(server._image_kind(b"RIFF1234WEBPrest"), ("photo.webp", "image/webp"))
+        self.assertEqual(server._image_kind(b"unknown"), ("photo.jpg", "image/jpeg"))
+
+    def test_telegram_send_photo_uploads_bytes(self) -> None:
+        import json as _json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from unittest import mock
+
+        captured: dict = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                length = int(self.headers.get("Content-Length") or 0)
+                captured["path"] = self.path
+                captured["ctype"] = self.headers.get("Content-Type")
+                captured["body"] = self.rfile.read(length)
+                body = _json.dumps({"ok": True, "result": {"message_id": 1}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        fake_jpeg = b"\xff\xd8\xff\xe0" + b"x" * 256
+        try:
+            with mock.patch.object(server, "TELEGRAM_API_BASE", f"http://127.0.0.1:{srv.server_port}"), \
+                mock.patch.object(server, "_telegram_config", lambda: ("123:ABC", "@flipscope")), \
+                mock.patch.object(server, "_download_image", lambda url, limit=5 * 1024 * 1024: fake_jpeg):
+                ok, status = server._telegram_send_photo(
+                    "https://40.img.avito.st/image/1/1.example",
+                    "Тест поста с фото",
+                    "Смотреть на FlipScope",
+                    "https://example.com/?utm_source=telegram",
+                )
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertTrue(ok)
+        self.assertEqual(status, "ok")
+        self.assertEqual(captured["path"], "/bot123:ABC/sendPhoto")
+        self.assertTrue(captured["ctype"].startswith("multipart/form-data; boundary="))
+        body = captured["body"]
+        self.assertIn(fake_jpeg, body)
+        self.assertIn(b'name="photo"', body)
+        self.assertIn(b'filename="photo.jpg"', body)
+        text = body.decode("utf-8", "replace")
+        self.assertIn("Тест поста с фото", text)
+        self.assertIn("@flipscope", text)
+        self.assertIn("Смотреть на FlipScope", text)
+        self.assertIn("https://example.com/?utm_source=telegram", text)
+
 
 if __name__ == "__main__":
     unittest.main()

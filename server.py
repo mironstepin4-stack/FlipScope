@@ -122,6 +122,7 @@ if not _public_base:
 PUBLIC_BASE_URL = _public_base or f"http://127.0.0.1:{PORT}"
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+TELEGRAM_API_BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
 ALERT_TIERS = {
     tier.strip().upper()
     for tier in os.environ.get("ALERT_TIERS", "HOT,CHECK").split(",")
@@ -1932,7 +1933,7 @@ def _format_alert(deal, kind: str) -> str:
 
 def _telegram_call(token: str, method: str, payload: dict, timeout: float = 10.0) -> dict:
     request = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/{method}",
+        f"{TELEGRAM_API_BASE}/bot{token}/{method}",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
@@ -2145,24 +2146,103 @@ def _format_hot_post(deal) -> str:
     return "\n".join(lines)[:1020]
 
 
+def _download_image(url: str, limit: int = 5 * 1024 * 1024) -> bytes:
+    """Скачиваем фото лота, чтобы отдать его в Telegram файлом (надёжнее, чем ссылкой)."""
+    if not _safe_avito_image(url):
+        return b""
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; FlipScopeBot/1.0)"},
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        data = response.read(limit + 1)
+    if not data or len(data) > limit:
+        return b""
+    return data
+
+
+def _image_kind(data: bytes) -> tuple[str, str]:
+    if data.startswith(b"\xff\xd8"):
+        return "photo.jpg", "image/jpeg"
+    if data.startswith(b"\x89PNG"):
+        return "photo.png", "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "photo.webp", "image/webp"
+    return "photo.jpg", "image/jpeg"
+
+
 def _telegram_send_photo(photo: str, caption: str, button_text: str, button_url: str) -> tuple[bool, str]:
-    """Пост с фото и кнопкой-ссылкой на сайт (sendPhoto)."""
+    """Пост с фото и кнопкой-ссылкой на сайт: сначала загружаем картинку файлом, затем пробуем ссылкой."""
     token, channel = _telegram_config()
     if not token or not channel:
         return False, "not_configured"
+    caption_text = caption[:1024]
+    markup = {"inline_keyboard": [[{"text": button_text, "url": button_url}]]}
+    try:
+        data_bytes = _download_image(photo)
+    except Exception:  # noqa: BLE001
+        data_bytes = b""
+    last_error = ""
+    if data_bytes:
+        filename, mime = _image_kind(data_bytes)
+        boundary = "----FlipScopeBoundary" + uuid.uuid4().hex
+        parts: list[bytes] = []
+        for key, value in (
+            ("chat_id", str(channel)),
+            ("caption", caption_text),
+            ("reply_markup", json.dumps(markup, ensure_ascii=False)),
+        ):
+            parts.append(
+                (
+                    f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n"
+                ).encode("utf-8")
+                + value.encode("utf-8")
+                + b"\r\n"
+            )
+        parts.append(
+            (
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"{filename}\"\r\n"
+                f"Content-Type: {mime}\r\n\r\n"
+            ).encode("utf-8")
+            + data_bytes
+            + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        request = urllib.request.Request(
+            f"{TELEGRAM_API_BASE}/bot{token}/sendPhoto",
+            data=b"".join(parts),
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if data.get("ok"):
+                return True, "ok"
+            last_error = str(data.get("description") or "telegram error")[:200]
+        except urllib.error.HTTPError as exc:
+            try:
+                body = json.loads(exc.read().decode("utf-8", "replace"))
+                last_error = str(body.get("description") or exc)[:200]
+            except Exception:  # noqa: BLE001
+                last_error = str(exc)[:200]
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            last_error = str(exc)[:200]
+    # Запасной вариант — Telegram сам скачает картинку по ссылке.
     payload: dict = {
         "chat_id": channel,
         "photo": photo,
-        "caption": caption[:1024],
-        "reply_markup": {"inline_keyboard": [[{"text": button_text, "url": button_url}]]},
+        "caption": caption_text,
+        "reply_markup": markup,
     }
     try:
         data = _telegram_call(token, "sendPhoto", payload, timeout=12)
         if data.get("ok"):
             return True, "ok"
-        return False, str(data.get("description") or "telegram error")[:200]
+        last_error = str(data.get("description") or last_error or "telegram error")[:200]
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        return False, str(exc)[:200]
+        last_error = last_error or str(exc)[:200]
+    return False, last_error or "photo error"
 
 
 def _maybe_send_hot_digest(force: bool = False) -> dict:
@@ -2233,6 +2313,7 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
         link = _telegram_site_link()
         titles: list[str] = []
         errors: list[str] = []
+        photo_errors: list[str] = []
         photos_sent = 0
         for deal in picked:
             name = str(deal.config.label if deal.config else deal.listing.title)
@@ -2243,6 +2324,8 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
                 ok, status = _telegram_send_photo(photo, caption, "Смотреть на FlipScope", link)
                 if ok:
                     photos_sent += 1
+                else:
+                    photo_errors.append(f"{name}: {status}")
             if not ok:
                 # Если фото не приняли — публикуем тот же тизер текстом с кнопкой на сайт.
                 ok, status = _send_telegram(caption, link, disable_preview=True, button_text="Смотреть на FlipScope")
@@ -2274,6 +2357,7 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
                 "last_count": len(titles),
                 "last_titles": titles,
                 "last_errors": errors[:5],
+                "last_photo_errors": photo_errors[:5],
             }
         )
         _save_json_file(TG_DIGEST_STATE_FILE, state)
@@ -2283,6 +2367,7 @@ def _maybe_send_hot_digest(force: bool = False) -> dict:
             "sent_at": now_iso,
             "titles": titles,
             "photos": photos_sent,
+            "photo_errors": photo_errors,
             "failed": errors,
         }
 
@@ -3491,6 +3576,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     "sent": int(result.get("sent") or 0),
                     "photos": int(result.get("photos") or 0),
                     "titles": result.get("titles") or [],
+                    "photo_errors": result.get("photo_errors") or [],
                     "failed": result.get("failed") or [],
                     "sent_at": result.get("sent_at") or "",
                 }

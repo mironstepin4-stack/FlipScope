@@ -1,5 +1,5 @@
 /* FlipScope PWA: оболочка приложения кэшируется, API и админка — всегда из сети. */
-const VERSION = "flipscope-v1.3.10";
+const VERSION = "flipscope-v1.3.11";
 const SHELL = [
   "/",
   "/index.html",
